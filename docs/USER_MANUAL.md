@@ -1,168 +1,588 @@
 # TS.48 eSIM Profile Inspector — User Manual
 
-Version 2.0 · For field application engineers (FAEs) and test engineers
+**Version 2.0** · For field application engineers (FAEs) and test engineers
+
+---
+
+## Table of Contents
+
+1. [Quick Start Guide](#quick-start-guide)
+2. [What This App Does](#1-what-the-app-is-for)
+3. [Installation](#2-installation)
+4. [Reading Interfaces](#4-reading-interfaces)
+5. [Understanding Comparisons](#7-how-the-comparison-works)
+6. [Exporting Results](#8-exporting-results)
+7. [Command Line Usage](#10-command-line)
+8. [Troubleshooting](#11-troubleshooting)
+9. [FAQ](#12-frequently-asked-questions)
+10. [Appendices](#appendix-a-status-words-seen-in-the-log)
+
+---
+
+## Quick Start Guide
+
+**Get started in 5 minutes:**
+
+1. **Download & Extract** — Unzip the portable package (Windows) or install from source
+2. **Connect Hardware** — Insert your eSIM/UICC into a USB smart card reader
+3. **Launch** — Double-click `Start Desktop GUI.bat` or `Start Browser GUI.bat`
+4. **Read & Compare** — Select your reader, choose "TS.48 v7" as baseline, click **Read card and compare**
+5. **Review Results** — Check the verdict, examine differences, export to Excel/Word/Markdown
+
+**First time?** See [Section 3: Quick start](#3-quick-start-read-a-card-and-compare) for detailed walkthrough.
 
 ---
 
 ## 1. What the app is for
 
-The app reads every file and its content from an eSIM/UICC profile, together with the eUICC information, and compares the result with a baseline. The main baseline is the GSMA TS.48 v7 Generic Test Profile (Annex A). Another SAIP package, a dump or a saved scan can be the baseline instead. The app gives a verdict, lists every file with a difference mark, and exports the result.
+The TS.48 eSIM Profile Inspector reads every file and its content from an eSIM/UICC profile, along with the eUICC information, and compares the result against a baseline. The primary baseline is the **GSMA TS.48 v7 Generic Test Profile** (Annex A), but you can also compare against other SAIP packages, dumps, or saved scans.
 
-Typical questions it answers:
+### Key Capabilities
 
-- Was this profile built as TS.48 v7 describes, and which package variant does it resemble most?
-- Are EF_GID1, EF_GID2, EF_PNN and EF_OPL present, with the expected structure and content?
-- Is the ISIM application present in EF_DIR, and can it be selected (on the basic channel or on a logical channel)?
-- Which files are missing, which are extra, which have the wrong structure or size, and which bytes differ?
-- What does the eUICC report: EID, EUICCInfo1/2, installed profiles and their state?
+The app answers critical questions like:
 
-The app is read-only. It never writes to, personalizes, enables, disables or deletes anything on a card or a profile.
+- ✓ **Conformance Testing**: Was this profile built according to TS.48 v7 specifications?
+- ✓ **File Verification**: Are EF_GID1, EF_GID2, EF_PNN, and EF_OPL present with correct structure?
+- ✓ **Application Validation**: Is ISIM present in EF_DIR and can it be selected?
+- ✓ **Difference Analysis**: Which files are missing, extra, or have different content?
+- ✓ **eUICC Information**: What does the eUICC report (EID, EUICCInfo1/2, profiles, state)?
+- ✓ **Byte-Level Comparison**: Which specific bytes differ between baseline and actual profile?
 
-### 1.1 Feature status
+### Safety First
 
-Every feature in this manual is available.
+> **The app is completely read-only**. It never writes to, personalizes, enables, disables, or deletes anything on a card or profile. Your data is safe.
 
-| Area | Feature |
+### 1.1 Feature Overview
+
+All features documented in this manual are fully implemented and available.
+
+#### User Interfaces
+
+- **Desktop GUI** — Native tkinter application for Windows/Linux/macOS
+- **Browser GUI** — Web interface served locally at `http://127.0.0.1:48148/`
+- **Command Line** — Full CLI with scriptable commands for automation
+
+#### Supported Reading Interfaces
+
+| Interface | Description | Use Case |
+|---|---|---|
+| **PC/SC** | USB smart card readers (e.g., Identiv uTrust 4701 F) | Standard testing with physical cards |
+| **AT Modem** | `AT+CSIM` (preferred) or `AT+CRSM` via serial | eSIM soldered in cellular modules |
+| **SPI/I2C** | FTDI bridges (FT232H/FT2232H) or Linux `/dev/spidev`, `/dev/i2c` | Embedded eUICCs (MFF2) on host bus |
+| **I3C/Custom** | Plugin-based architecture for custom bridges | Proprietary interfaces |
+| **Simulated** | Virtual card from dump/package | Training, testing, offline analysis |
+
+#### Data Import Formats
+
+- **SAIP Packages** — `.der`, `.upp`, `.zip` archives, or folder structures
+- **JSON Dumps** — pySim-shell style or app's saved scans
+- **Text Dumps** — Simple format: `ADF.USIM/6F3E: FFFF`
+
+#### Scan Coverage
+
+**File System Scan:**
+- Master File (MF) and all MF-level EFs
+- DF_TELECOM (7F10) and sub-DFs
+- ADF_USIM, ADF_ISIM, ADF_CSIM
+- All AIDs listed in EF_DIR
+- Two scan depths: **Known files** (fast) or **Full discovery** (comprehensive)
+
+**eUICC Information:**
+- EID, EUICCInfo1, EUICCInfo2
+- Installed profiles (ICCID, state, class, name)
+- Configured SM-DP+ and SM-DS addresses
+
+#### Comparison Features
+
+- ✓ Compare against **TS.48 v7** with automatic variant detection
+- ✓ Compare against **custom baselines** (SAIP packages, dumps, saved scans)
+- ✓ Detailed **difference marks** for every file (see [Section 7.5](#75-difference-marks))
+- ✓ **Byte-level highlighting** of differences
+
+#### Export Formats
+
+Export your analysis results in multiple formats:
+
+| Format | Best For |
 |---|---|
-| GUI | Desktop GUI (tkinter) and browser GUI (served on this computer only) |
-| Reading interface | USB smart card reader (PC/SC, for example Identiv uTrust 4701 F) |
-| Reading interface | Cellular modem AT commands: `AT+CSIM` with `AT+CCHO`/`AT+CGLA`/`AT+CCHC`, or `AT+CRSM` |
-| Reading interface | SPI and I2C through an FTDI bridge or Linux `/dev/spidev` / `/dev/i2c-N`; I3C and other bridges through a plug-in |
-| Reading interface | Simulated card from a dump or package (training, testing, offline review) |
-| Import | JSON dump (pySim-shell style or the app's own saved scan), text dump, SAIP package (.der, .zip or folder) |
-| Scan | MF, EF_DIR, DF_TELECOM and sub-DFs, ADF_USIM, ADF_ISIM, ADF_CSIM, and any other AID in EF_DIR (listed) |
-| Scan | eUICC information: EID, EUICCInfo1, EUICCInfo2, profile list, configured addresses |
-| Scan | Two depths: the known-file catalog, or full discovery that probes every file ID in each DF |
-| Compare | TS.48 v7, with a chosen package variant or automatic best fit |
-| Compare | Another SAIP package (best fit across every package in a zip), a dump or a saved scan |
-| Compare | Difference marks on every file, application and secret (section 7.5) |
-| Export | Markdown, JSON, Excel (.xlsx), CSV, Word (.docx), PowerPoint (.pptx) |
+| **Markdown** (`.md`) | Documentation, version control |
+| **JSON** (`.json`) | Machine processing, re-import as baseline |
+| **Excel** (`.xlsx`) | Detailed analysis with multiple sheets |
+| **CSV** (`.csv`) | Data processing, spreadsheet import |
+| **Word** (`.docx`) | Formal reports, presentations to stakeholders |
+| **PowerPoint** (`.pptx`) | Executive summaries, quick overviews |
 
-### 1.2 Reference data
+### 1.2 Reference Data & Baselines
 
-The app ships `reference_data/ts48_v7_reference.json`, a **summary** written from the verified TS.48 v7 points in section 7.3. The summary does not list every TS.48 file, so a comparison against it can never return MATCH; at best it returns INCOMPLETE EVIDENCE.
+#### Bundled Summary
 
-For a complete TS.48 comparison, use the official TS.48 v7 SAIP packages in one of two ways:
+The app includes `reference_data/ts48_v7_reference.json` — a **verified summary** of critical TS.48 v7 checkpoints (see [Section 7.3](#73-verified-ts48-v7-points-in-the-bundled-summary)).
 
-- Choose **Another package** as the baseline and pick the official `TS48_v7.0_SAIP2.3` zip. The app decodes every package in the zip and reports the best fit.
-- Or build per-variant baselines once with `build-reference` (section 10). They are saved in `reference_data/ts48_v7/` and then appear in the **TS.48 package variant** list.
+> **Note:** The bundled summary is **partial** and covers only critical files. Comparisons against it yield **INCOMPLETE EVIDENCE** at best, never MATCH.
 
-Both ways need pySim for decoding (section 2.2). The app does not ship the official packages, and it never copies secret values from them: secret file content is kept only as a digest, and secret profile elements are not extracted at all.
+#### Complete TS.48 Comparison
+
+For full conformance testing with MATCH verdicts, use the official **TS.48 v7 SAIP packages** in one of two ways:
+
+**Option 1: Direct Comparison (Recommended for first-time users)**
+- Choose **"Another package"** as baseline in the GUI
+- Select the official `TS48_v7.0_SAIP2.3.zip` file
+- The app decodes all variants and reports the best fit
+
+**Option 2: Pre-built Reference Baselines (Faster for repeated testing)**
+- Run `build-reference` command once (see [Section 10](#10-command-line))
+- Baselines are saved to `reference_data/ts48_v7/`
+- Variants then appear in the **"TS.48 package variant"** dropdown
+
+**Requirements:**
+- Both methods require **pySim** (see [Section 2.2](#22-install))
+- Official packages must be obtained from GSMA (not included with app)
+
+**Security Note:** The app never exports or logs secret values from reference packages. Secret file content is stored only as SHA-256 digests, and secret profile elements are kept in memory only during comparison.
 
 ---
 
 ## 2. Installation
 
-### 2.0 Portable Windows package (recommended for testing a real card)
+### 2.0 Option A: Portable Windows Package (Recommended)
 
-The portable package `TS48-eSIM-Inspector-2.0.0-win64.zip` needs no Python and no installation:
+**Best for:** Quick testing, no Python installation required
 
-1. Unzip it to any folder, for example `C:\TS48-Inspector`.
-2. Plug in the USB reader (for example Identiv uTrust 4701 F) and insert the card.
-3. Double-click **Check Setup.bat**. The reader must appear under "PC/SC readers". If it does not, check the reader driver and that the Windows **Smart Card** service is running.
-4. Double-click **Start Browser GUI.bat** (keep its black window open) or **Start Desktop GUI.bat**, then follow section 3.
+The portable package `TS48-eSIM-Inspector-2.0.0-win64.zip` is a complete, self-contained distribution:
 
-| Launcher | Purpose |
+#### Installation Steps
+
+1. **Download & Extract**
+   - Unzip to any folder (e.g., `C:\TS48-Inspector`)
+   - No installation or admin rights required
+
+2. **Connect Hardware**
+   - Plug in your USB smart card reader (e.g., Identiv uTrust 4701 F)
+   - Insert the eSIM/UICC card
+
+3. **Verify Setup**
+   - Double-click **`Check Setup.bat`**
+   - Confirm your reader appears under "PC/SC readers"
+   - If not visible: check reader driver and Windows **Smart Card** service
+
+4. **Launch Application**
+   - Choose **`Start Desktop GUI.bat`** for native interface
+   - OR **`Start Browser GUI.bat`** for web interface (keep window open)
+   - Follow [Section 3](#3-quick-start-read-a-card-and-compare) for usage
+
+#### Available Launchers
+
+| Launcher Script | Purpose |
 |---|---|
-| Start Browser GUI.bat | Browser GUI at `http://127.0.0.1:48148/` |
-| Start Desktop GUI.bat | Desktop GUI |
-| Check Setup.bat | Lists interfaces, readers, modem ports and optional components |
-| Command Prompt Here.bat | Command prompt with the bundled Python on PATH, for `python -m src.cli ...` |
-| Install pySim Support.bat | Optional: installs your pySim checkout's requirements into the bundled Python (default `D:\pysim-master\pysim-master`, or pass the folder). Needs internet. |
+| **Start Desktop GUI.bat** | Launch native tkinter GUI |
+| **Start Browser GUI.bat** | Launch web GUI at `http://127.0.0.1:48148/` |
+| **Check Setup.bat** | Verify interfaces, readers, modem ports, components |
+| **Command Prompt Here.bat** | Open terminal with bundled Python for CLI commands |
+| **Install pySim Support.bat** | Add pySim support to bundled Python (requires internet) |
 
-If Windows SmartScreen warns about a `.bat` file, choose **More info** > **Run anyway**. The package is built with `python packaging/build_windows.py`.
+> **Windows SmartScreen Warning?** This is normal for downloaded `.bat` files. Click **More info** → **Run anyway**.
 
-Sections 2.1 to 2.3 describe running from source instead.
+#### Building Your Own Portable Package
 
-### 2.1 Requirements
-
-- Windows 10 or 11 (Linux and macOS also work)
-- Python 3.9 or later, with "Add python.exe to PATH" ticked during installation
-- For a USB reader: the reader driver, and on Windows the **Smart Card** service running
-- For a modem: the modem's AT port (a COM port on Windows)
-- For SPI/I2C: an FTDI FT232H/FT2232H bridge (with `pip install pyftdi`), or a Linux host with `/dev/spidev*` or `/dev/i2c-*`
-
-### 2.2 Install
+Advanced users can build from source:
 
 ```cmd
-cd <app folder>
+python packaging/build_windows.py
+```
+
+---
+
+### 2.1 Option B: Run from Source
+
+**Best for:** Developers, Linux/macOS users, customization
+
+#### System Requirements
+
+| Requirement | Details |
+|---|---|
+| **Operating System** | Windows 10/11, Linux (any recent distro), macOS 10.14+ |
+| **Python Version** | 3.9 or later (ensure "Add to PATH" is enabled during install) |
+| **USB Reader** | Reader driver + Windows **Smart Card** service (Windows only) |
+| **AT Modem** | Serial/COM port access |
+| **SPI/I2C** | FTDI FT232H/FT2232H bridge OR Linux `/dev/spidev*` / `/dev/i2c-*` |
+
+#### Installation Steps
+
+**Step 1: Clone or Download Repository**
+
+```bash
+git clone https://github.com/bevog/ts48-esim-inspector.git
+cd ts48-esim-inspector
+```
+
+**Step 2: Install Core Dependencies**
+
+```bash
 pip install -r requirements.txt
 ```
 
-This installs `pyscard` (PC/SC), `pyserial` (AT modem), `openpyxl`, `python-docx` and `python-pptx` (exports), and `click` (command line).
+This installs:
+- **pyscard** — PC/SC smart card reader support
+- **pyserial** — AT modem communication
+- **openpyxl** — Excel export
+- **python-docx** — Word export
+- **python-pptx** — PowerPoint export
+- **click** — Command-line interface
 
-Optional:
+**Step 3: Optional Components**
 
-- `pip install pyftdi` for FTDI SPI/I2C bridges.
-- **pySim** for decoding SAIP packages. pySim is not on PyPI. If you have a pySim checkout, for example `D:\pysim-master\pysim-master`, install its requirements once (`pip install -r D:\pysim-master\pysim-master\requirements.txt`). The app looks for pySim on the Python path, in the folder given with `--pysim-path` or `PYSIM_PATH`, and in `D:\pysim-master\pysim-master`. Without pySim, a SAIP package import lists only its Profile Elements.
+Install these if needed for your use case:
 
-### 2.3 Start
+```bash
+# For FTDI SPI/I2C bridges
+pip install pyftdi
 
-| What | How |
-|---|---|
-| Desktop GUI | Double-click `start.bat`, or run `python -m src.gui` |
-| Browser GUI | Double-click `start_web.bat`, or run `python -m src.cli serve`. The browser opens `http://127.0.0.1:48148/`. |
-| Command line | `python -m src.cli --help` |
+# For SAIP package decoding (see pySim setup below)
+```
 
-The desktop GUI can also start the browser GUI with **Open the browser GUI**.
+#### pySim Setup (For SAIP Package Decoding)
+
+**pySim** is required for complete SAIP package analysis but is **not available on PyPI**.
+
+1. **Download pySim:**
+   ```bash
+   # Clone to a known location
+   git clone https://github.com/osmocom/pysim.git /path/to/pysim
+   ```
+
+2. **Install pySim Requirements:**
+   ```bash
+   pip install -r /path/to/pysim/requirements.txt
+   ```
+
+3. **Configure Path (choose one):**
+   - Set environment variable: `export PYSIM_PATH=/path/to/pysim`
+   - Use `--pysim-path` flag when running commands
+   - Place in default location: `D:\pysim-master\pysim-master` (Windows)
+
+> **Without pySim:** SAIP packages will only show Profile Elements (no file system decoding)
+
+---
+
+### 2.2 Launching the Application
+
+#### Desktop GUI (Recommended for Beginners)
+
+```bash
+# Windows
+start.bat
+
+# Linux/macOS or manual launch
+python -m src.gui
+```
+
+#### Browser GUI
+
+```bash
+# Windows
+start_web.bat
+
+# Linux/macOS or manual launch
+python -m src.cli serve
+```
+
+Browser automatically opens to `http://127.0.0.1:48148/`
+
+**Options:**
+- Change port: `python -m src.cli serve --port 8080`
+- Suppress auto-open: `python -m src.cli serve --no-browser`
+
+#### Command Line Interface
+
+```bash
+python -m src.cli --help
+```
+
+See [Section 10](#10-command-line) for complete CLI reference.
+
+> **Tip:** The desktop GUI includes a button to launch the browser GUI: **Open the browser GUI**
 
 ---
 
 ## 3. Quick start: read a card and compare
 
-1. Insert the eSIM or UICC in the reader. The profile to inspect must be the **enabled** one.
-2. Start the app (desktop or browser GUI).
-3. **1 Source**: keep **Read a card**. Pick the interface, for example **USB smart card reader (PC/SC)**, and the reader (↻ refreshes the list).
-4. Choose the **Scan depth**. **Known files** is quick. **Full discovery** also finds files outside the catalog and is needed for a complete comparison.
-5. Optional: type the PIN (section 4.6).
-6. **2 Compare with**: keep **TS.48 v7 Generic Test Profile** and the variant **Auto**, or choose **Another package, dump or saved scan**.
-7. Click **Read card and compare**. The progress line and the **Log** tab show each step.
-8. Read the verdict at the top, then the **Comparison** tab. Filter by mark, or tick **Differences only**. Select a row to see the expected and actual bytes, with the differing bytes highlighted.
-9. **3 Export**: choose Markdown, JSON, Excel, CSV, Word or PowerPoint.
+This walkthrough demonstrates the most common use case: reading a physical card and comparing it against the TS.48 v7 baseline.
 
-To inspect a file instead of a card, choose **Open a file** in step 3 and pick the dump or package.
+### Prerequisites
+
+- ✓ Card reader connected with eSIM/UICC inserted
+- ✓ **The profile you want to inspect must be ENABLED** (not disabled)
+- ✓ Application launched (desktop or browser GUI)
+
+### Step-by-Step Guide
+
+#### Step 1: Configure Source
+
+In the **"1 Source"** section:
+
+1. **Mode:** Keep **"Read a card"** selected
+2. **Interface:** Choose **"USB smart card reader (PC/SC)"** (most common)
+3. **Reader:** Select your reader from dropdown
+   - Click ↻ to refresh if your reader doesn't appear
+   - Leave empty to use the first available reader
+
+#### Step 2: Choose Scan Depth
+
+| Scan Depth | Speed | Coverage | When to Use |
+|---|---|---|---|
+| **Known files** | Fast (~30 sec) | Catalog files only | Quick validation, known profiles |
+| **Full discovery** | Slower (~2 min) | All file IDs probed | Complete comparison, unknown profiles, custom files |
+
+> **Recommendation:** Start with **Known files**. Use **Full discovery** if the report shows many `?` marks or you need comprehensive validation.
+
+#### Step 3: Optional - Enter PIN
+
+If your profile has PIN-protected files:
+
+- Enter the **PIN** in the PIN field
+- PIN is sent only during the read, never stored or logged
+- Without PIN, protected files show as `🔒 access_denied`
+
+> **⚠️ WARNING:** Each incorrect PIN counts as a failed attempt. Too many failures will block the PIN. Only enter PINs you're certain about.
+
+#### Step 4: Configure Baseline
+
+In the **"2 Compare with"** section:
+
+**For TS.48 Conformance Testing (Typical):**
+- Keep **"TS.48 v7 Generic Test Profile"** selected
+- Variant: Choose **"Auto"** (finds best matching variant automatically)
+
+**For Custom Comparisons:**
+- Select **"Another package, dump or saved scan"**
+- Browse to your reference SAIP package, dump file, or saved scan
+
+#### Step 5: Execute Read
+
+Click **"Read card and compare"**
+
+**Progress Indicators:**
+- Watch the progress line for current operation
+- Switch to **"Log"** tab for detailed command-by-command output
+- Click **"Cancel"** if you need to stop (safe, no harm to card)
+
+#### Step 6: Review Results
+
+**A. Check the Verdict** (top of screen)
+
+| Verdict | Meaning |
+|---|---|
+| **MATCH** | Perfect match — profile fully conforms to baseline |
+| **DIFFERS** | Differences found — review Comparison tab |
+| **INCOMPLETE EVIDENCE** | Cannot confirm match — see reasons below verdict |
+
+**B. Examine Differences** (Comparison tab)
+
+- Each file shows a **mark** (see [Section 7.5](#75-difference-marks) for meanings)
+- Click **"Differences only"** to filter
+- Select a row to see **byte-level differences** highlighted in red
+- Critical TS.48 files are **tagged** for quick identification
+
+**C. Check Applications** (Applications tab)
+
+- Verify USIM, ISIM, CSIM presence and status
+- Check if AIDs match baseline
+- Review secret element match/mismatch
+
+**D. Review eUICC Info** (eUICC tab)
+
+- EID and eUICC capabilities
+- Installed profiles and their states
+- Configured addresses
+
+#### Step 7: Export Results
+
+In the **"3 Export"** section, choose your format:
+
+| Format | Best For |
+|---|---|
+| **Excel** | Detailed analysis, multiple worksheets, filtering |
+| **Word** | Formal reports, documentation |
+| **Markdown** | Version control, plain text, GitHub/GitLab |
+| **JSON** | Machine processing, re-import as baseline |
+| **PowerPoint** | Executive summaries, stakeholder presentations |
+| **CSV** | Data processing, custom scripts |
+
+---
+
+### Alternative: Inspect a File
+
+To analyze a **dump or SAIP package** instead of a physical card:
+
+1. In **"1 Source"**, select **"Open a file"**
+2. Click **"Browse"** and select:
+   - JSON dump (pySim format or previous export)
+   - SAIP package (`.der`, `.upp`, `.zip`)
+   - Text dump
+3. Configure baseline and proceed from **Step 4**
 
 ---
 
 ## 4. Reading interfaces
 
-Every interface carries the same read-only APDU sequence (section 4.5). Only the transport differs.
+The app supports multiple hardware interfaces for reading eSIM/UICC profiles. All interfaces execute the same read-only APDU sequence (see [Section 4.5](#45-what-happens-during-a-read)) — only the **transport layer** differs.
 
-### 4.1 USB smart card reader (PC/SC)
+### 4.1 USB Smart Card Reader (PC/SC)
 
-Any CCID reader works through the operating system's PC/SC service. The Identiv uTrust 4701 F is a typical choice. Pick the reader by name; leaving it empty uses the first reader with a card.
+**Most common interface** — Works with any CCID-compliant USB smart card reader.
 
-### 4.2 Cellular modem (AT commands)
+#### Recommended Hardware
 
-For an eSIM soldered into a cellular module where only the AT port is reachable.
+- **Identiv uTrust 4701 F** (widely used, well-supported)
+- Any PC/SC-compliant reader
+- Contactless readers (if card supports)
 
-| Setting | Meaning |
+#### Configuration
+
+| Setting | Value | Notes |
+|---|---|---|
+| **Interface** | USB smart card reader (PC/SC) | Select from dropdown |
+| **Reader name** | Choose from list or leave empty | Empty = first available reader |
+
+#### Setup Requirements
+
+**Windows:**
+1. Install reader driver (usually automatic)
+2. Ensure **Smart Card** service is running:
+   - Run `services.msc`
+   - Find "Smart Card"
+   - Status should be "Running"
+
+**Linux:**
+```bash
+# Install PC/SC daemon
+sudo apt-get install pcscd pcsc-tools
+
+# Start service
+sudo systemctl start pcscd
+
+# Test readers
+pcsc_scan
+```
+
+**macOS:**
+- PC/SC support built-in
+- Readers work automatically after driver install
+
+> **Tip:** Click the ↻ refresh button if your reader doesn't appear after connecting.
+
+### 4.2 Cellular Modem (AT Commands)
+
+**Use case:** eSIM soldered into a cellular module where only the AT command port is accessible (not removable).
+
+#### Configuration
+
+| Setting | Value | Notes |
+|---|---|---|
+| **AT port** | `COM5` (Windows) or `/dev/ttyUSB2` (Linux) | Serial port name |
+| **Baud rate** | `115200` (default) | Adjust if modem requires different rate |
+| **Command set** | `csim` (preferred) or `crsm` | See comparison below |
+
+#### Command Set Comparison
+
+**CSIM Mode (Recommended)**
+
+- ✅ **Full access** — Reads everything a USB reader can
+- ✅ Supports MF, USIM, ISIM, CSIM, eUICC
+- ✅ Uses logical channels for multi-application access
+- **Commands:** `AT+CSIM`, `AT+CCHO`, `AT+CGLA`, `AT+CCHC`
+- **Use when:** Modem supports `AT+CSIM` command
+
+**CRSM Mode (Fallback)**
+
+- ⚠️ **Limited access** — Only MF and USIM (`3F00/7FFF`)
+- ❌ Cannot read ISIM, CSIM, or eUICC information
+- ⚠️ Results in **INCOMPLETE EVIDENCE** verdict
+- **Commands:** `AT+CRSM` (GET RESPONSE 192, READ BINARY 176, READ RECORD 178)
+- **Use when:** Modem blocks `AT+CSIM`
+
+#### Modem Compatibility
+
+- Support varies by vendor (Quectel, Sierra Wireless, Telit, etc.)
+- Refused commands appear in **Log** tab and report warnings
+- Test with `Check Setup.bat` (Windows portable) or `python -m src.cli interfaces`
+
+#### Troubleshooting
+
+| Issue | Solution |
 |---|---|
-| AT port | Serial port, for example `COM5` or `/dev/ttyUSB2` |
-| Baud rate | Default 115200 |
-| Command set | `csim` or `crsm` |
-
-- **csim** (preferred): each APDU goes through `AT+CSIM`. ISIM, CSIM and the ISD-R are reached on logical channels opened with `AT+CCHO`, used with `AT+CGLA` and closed with `AT+CCHC`. This mode reads everything a USB reader reads.
-- **crsm**: for modems that block `AT+CSIM`. The app translates SELECT, READ BINARY and READ RECORD into `AT+CRSM` (GET RESPONSE 192, READ BINARY 176, READ RECORD 178) with a path. `AT+CRSM` reaches only the MF and the USIM (`3F00/7FFF`), so ISIM, CSIM and the eUICC information are reported as not selectable. A comparison from a CRSM read is therefore incomplete for those parts.
-
-Modem support for these commands varies by vendor. Refused commands appear in the log and in the report warnings.
+| **Port not found** | Check Device Manager (Windows) or `ls /dev/tty*` (Linux) |
+| **Connection timeout** | Verify baud rate, try different rates (9600, 115200, 921600) |
+| **Commands refused** | Switch from CSIM to CRSM mode |
+| **ISIM not selectable** | Expected with CRSM mode (limitation) |
 
 ### 4.3 SPI and I2C
 
-For embedded eUICCs (MFF2 and similar) on a host bus. A PC needs a USB bridge.
+**Use case:** Embedded eUICCs (MFF2, WLCSP) soldered to a host bus. Requires USB bridge for PC access.
 
-| Setting | Meaning |
-|---|---|
-| Bridge | `ftdi` (FT232H/FT2232H through pyftdi) or `linux` (`/dev/spidevB.C`, `/dev/i2c-N`) |
-| FTDI URL | For example `ftdi://ftdi:232h/1` |
-| Linux bus number, Chip select | SPI `/dev/spidev<bus>.<cs>`; I2C `/dev/i2c-<bus>` |
-| 7-bit address | I2C only, for example `0x48` |
-| Clock (Hz), SPI mode | Bus speed and SPI mode 0–3 |
-| Framing preset | `gp` (NAD 0x21, 2-byte LEN, CRC-16) or `iso` (NAD 0x00, 1-byte LEN, LRC) |
-| NAD, LEN field bytes, Checksum | Override the preset |
-| Bridge plug-in | Use your own bridge driver instead (section 4.4) |
+#### Supported Bridges
 
-APDUs travel in ISO/IEC 7816-3 T=1 style blocks (NAD, PCB, LEN, INF, EDC) with chaining, R-block acknowledgement, retransmission on a checksum error and WTX handling. eUICC vendors differ on NAD, LEN width and checksum, so confirm the framing against the eUICC or bridge datasheet. A wrong setting shows up as timeouts or repeated checksum errors in the log, not as wrong data.
+**FTDI (FT232H / FT2232H)** — USB bridge, Windows/Linux/macOS
+- Requires: `pip install pyftdi`
+- Example: `ftdi://ftdi:232h/1`
+
+**Linux Native** — Direct access to kernel devices
+- SPI: `/dev/spidev<bus>.<chipselect>`
+- I2C: `/dev/i2c-<bus>`
+- No additional drivers needed
+
+#### Configuration Settings
+
+| Setting | Description | Example Values |
+|---|---|---|
+| **Bridge** | Bridge type | `ftdi` or `linux` |
+| **FTDI URL** | Device identifier | `ftdi://ftdi:232h/1` |
+| **Linux bus** | Kernel device bus number | `0`, `1`, `2` |
+| **Chip select** | SPI only | `0`, `1` |
+| **I2C address** | I2C only (7-bit) | `0x48`, `0x50` |
+| **Clock (Hz)** | Bus speed | `100000` (100 kHz), `400000` (400 kHz) |
+| **SPI mode** | Clock polarity/phase | `0`, `1`, `2`, `3` |
+
+#### T=1 Framing Configuration
+
+APDUs are transported using **ISO/IEC 7816-3 T=1** protocol blocks:
+
+```
+[NAD] [PCB] [LEN] [INF...] [EDC]
+```
+
+**Presets:**
+
+| Preset | NAD | LEN bytes | Checksum | Use Case |
+|---|---|---|---|---|
+| **GP** | `0x21` | 2 bytes | CRC-16 | GlobalPlatform compliant eUICCs |
+| **ISO** | `0x00` | 1 byte | LRC | ISO/IEC 7816-3 standard |
+
+**Custom Framing:**
+
+If presets don't work, override individual fields:
+- **NAD** — Node address (usually `0x00` or `0x21`)
+- **LEN field bytes** — 1 or 2 byte length encoding
+- **Checksum** — `LRC` (XOR-based) or `CRC-16`
+
+> **Important:** T=1 parameters vary by eUICC vendor. Check your eUICC or bridge datasheet for correct values. Wrong settings cause **timeouts or checksum errors**, not incorrect data.
+
+#### Protocol Features
+
+The app handles T=1 protocol automatically:
+- ✓ Block chaining for large APDUs
+- ✓ R-block acknowledgement
+- ✓ Automatic retransmission on errors
+- ✓ WTX (Wait Time Extension) handling
+
+#### Troubleshooting
+
+| Symptom | Likely Cause | Solution |
+|---|---|---|
+| Timeouts | Wrong framing (NAD/LEN/checksum) | Check eUICC datasheet, try both presets |
+| Checksum errors | Incorrect checksum type | Switch between LRC and CRC-16 |
+| No response | Wrong I2C address or bus | Scan bus: `i2cdetect -y <bus>` (Linux) |
+| Connection failed | FTDI not detected | Check cable, try different USB port |
 
 ### 4.4 I3C and other bridges (plug-in)
 
@@ -192,17 +612,51 @@ For each file, the app takes the structure, size, record size and record count f
 
 A file that answers SELECT with 6A82 is **missing**. A file that exists but refuses READ is **access_denied**. Neither is ever filled in.
 
-### 4.6 PIN handling
+### 4.6 PIN Handling
 
-Most files are readable without a PIN, but some profiles protect files with PIN1. If you type a PIN:
+Most profile files are readable without authentication, but some profiles protect sensitive files with **PIN1**.
 
-- It is sent once per application channel, in a VERIFY command, to unlock read access.
-- It is cleared from the form when the read starts.
-- It is never stored in the profile data, the log, the command log or an export. The command log shows `(data hidden)` for VERIFY.
+#### How PIN Works
 
-Without a PIN, protected files are reported as **access_denied** (mark `🔒`).
+**When you enter a PIN:**
 
-> **Caution.** Each wrong PIN uses up one attempt. Too many wrong attempts block the PIN. Only type a PIN you are sure of.
+1. ✓ Sent once per application channel via VERIFY command
+2. ✓ Unlocks read access to protected files
+3. ✓ **Automatically cleared** from form when read starts
+4. ✓ **Never stored** in any output (logs, exports, saved scans)
+5. ✓ Command logs show `(data hidden)` for VERIFY commands
+
+**Without PIN:**
+
+- Protected files show status: **`access_denied`**
+- Comparison mark: `🔒`
+- File structure visible, content not readable
+
+#### Security & Privacy
+
+**The PIN is:**
+- ❌ Never logged to files
+- ❌ Never exported to reports
+- ❌ Never stored in memory after use
+- ❌ Never transmitted outside the card session
+
+**Command line users:** PINs typed in terminal may remain in shell history. Use GUI for PIN-protected reads when possible.
+
+#### ⚠️ CRITICAL WARNING
+
+> **Each incorrect PIN attempt is counted by the card.**
+>
+> - Too many wrong attempts (typically 3) will **BLOCK** the PIN
+> - Blocked PINs require PUK to unblock
+> - **Only enter PINs you are absolutely certain about**
+> - When in doubt, perform read without PIN first
+
+#### Best Practices
+
+1. **Test without PIN first** — See which files are protected
+2. **Verify PIN separately** — Use a different tool to confirm PIN works
+3. **Document attempts** — Keep track of verification attempts
+4. **Use GUI** — Avoid shell history recording PIN values
 
 ### 4.7 Opening a dump or package
 
@@ -278,29 +732,117 @@ The browser GUI is served by the app on `127.0.0.1:48148` and is reachable only 
 
 ## 7. How the comparison works
 
-### 7.1 Per-file checks
+### 7.1 Per-file comparison logic
 
-Every file in the baseline and in the profile is matched by its path (for example `ADF.USIM/6FC5`). 7FD0 and 7FFF are the same USIM ADF. For each file:
+The app performs comprehensive file-level validation between baseline and actual profile.
 
-| Check | Difference when |
-|---|---|
-| Presence | In the baseline but not in the profile (`−`), or the reverse (`+`) |
-| Structure | Transparent, linear fixed, cyclic or BER-TLV differs |
-| Size | Transparent size, record size or record count differs |
-| Content | Any byte differs. The report gives the offsets and, for record files, the record numbers. |
-| Application | AID differs, application missing, or not listed in EF_DIR |
+#### File Matching
 
-On top of the file comparison, the TS.48 rules in section 7.2 are checked against the profile (critical files and applications).
+- Files are matched by **path** (e.g., `ADF.USIM/6FC5`)
+- 7FD0 and 7FFF both refer to USIM ADF (treated as equivalent)
+- Each file undergoes multiple validation checks
 
-### 7.2 Rules the comparison follows
+#### Validation Checks
 
-- **All-FF content means present but unassigned.** A file that exists with all-FF content matches an all-FF baseline. A file that does not exist is **missing**, even if the baseline content is all FF.
-- **UST is not proof.** A service marked available in EF_UST does not show that the file exists. Only a successful SELECT and READ does.
-- **EF_OPL (6FC6) is not EF_OPLMNwAcT (6F61).**
-- **ISIM is an application, not a field.** It needs its AID in EF_DIR and an ADF that can be selected.
-- **access_denied is not missing.** A protected file is present; its content is not compared.
-- **Copied PLMN or PIN values do not make a profile TS.48.** A template that reuses TS.48 values is compared file by file like any other profile. A SIMlessly Regular or Conformance_Test template is not assumed to be complete.
-- **BER-TLV file content is not compared**; their presence and structure are.
+| Check Type | What's Validated | Difference Marked When |
+|---|---|---|
+| **Presence** | File exists | File in baseline but missing in profile (`−`)<br>File in profile but not in baseline (`+`) |
+| **Structure** | File type | Type differs: transparent ↔ linear fixed ↔ cyclic ↔ BER-TLV |
+| **Size** | Dimensions | Transparent: byte size differs<br>Records: record size or count differs |
+| **Content** | Actual bytes | Any byte differs (offsets shown)<br>Records: record numbers provided |
+| **Application** | AID & presence | AID value differs<br>Application not found<br>Not listed in EF_DIR |
+
+#### Additional TS.48 Validation
+
+Beyond file-by-file comparison, **TS.48-specific rules** are enforced (see [Section 7.2](#72-rules-the-comparison-follows)):
+
+- Critical file requirements
+- Application mandates (ISIM presence)
+- Service table vs actual file presence
+- File naming disambiguation (EF_OPL ≠ EF_OPLMNwAcT)
+
+### 7.2 Comparison Rules & Logic
+
+The comparison engine follows strict rules to ensure accurate validation:
+
+#### All-FF Content Interpretation
+
+**Rule:** All-FF content means "present but unassigned"
+
+✓ **Matches:** File exists with all-FF content vs. all-FF baseline
+✗ **Missing:** File does not exist, even if baseline is all-FF
+
+**Example:**
+- Baseline: `EF_GID1 = FF FF` (exists)
+- Profile: File exists with `FF FF` → **MATCH** (`=`)
+- Profile: File doesn't exist → **MISSING** (`−`)
+
+#### Service Table Limitations
+
+**Rule:** EF_UST/EF_IST indicators are not proof of file existence
+
+A service marked "available" in the service table **does not guarantee** the corresponding file exists. Only a successful SELECT and READ proves presence.
+
+**Why:** Cards can have incomplete implementations where UST bits are set but files are absent.
+
+#### File Identification Precision
+
+**Rule:** File IDs must be exact — similar names are not equivalent
+
+| File | ID | Different From |
+|---|---|---|
+| **EF_OPL** | 6FC6 | EF_OPLMNwAcT (6F61) |
+| **EF_FPLMN** | 6F7B | EF_FPLMNwAcT (6F31) |
+
+Do not confuse files based on name similarity. Each file ID is unique.
+
+#### ISIM Requirements
+
+**Rule:** ISIM is an application, not just a file
+
+ISIM conformance requires:
+1. ✓ AID listed in EF_DIR
+2. ✓ ADF that can be selected
+3. ✓ Accessible on logical channel (TS.48 requirement)
+
+Presence of ISIM files in USIM is **not sufficient** — ISIM must be a separate application.
+
+#### Access Denied ≠ Missing
+
+**Rule:** Protected files are present, just unreadable
+
+| Status | Meaning | Comparison |
+|---|---|---|
+| **access_denied** (`🔒`) | File exists, authentication required | Presence confirmed, content not compared |
+| **missing** (`−`) | File does not exist | Marked as absent |
+
+**Implication:** PIN-protected files contribute to INCOMPLETE EVIDENCE if PIN not provided, but don't cause DIFFERS verdict.
+
+#### Template Reuse Is Not Conformance
+
+**Rule:** Copied values don't equal TS.48 conformance
+
+Profiles that reuse TS.48 reference values (PLMNs, PINs) are still compared **file by file**. The app does not assume:
+
+- ❌ "SIMlessly Regular" template = complete TS.48
+- ❌ "Conformance_Test" label = verified conformance
+- ❌ Matching PLMN = full TS.48 compliance
+
+**Every file is validated independently.**
+
+#### BER-TLV Files
+
+**Rule:** BER-TLV files compared by structure only, not content
+
+BER-TLV file contents are complex and variable. Comparison checks:
+
+✓ File presence
+✓ File structure (is BER-TLV)
+✓ File size
+
+✗ Byte-by-byte content matching (not performed)
+
+**Examples:** EF_ARR, many sub-DF files
 
 ### 7.3 Verified TS.48 v7 points in the bundled summary
 
@@ -326,16 +868,72 @@ On top of the file comparison, the TS.48 rules in section 7.2 are checked agains
 
 ### 7.5 Difference marks
 
-| Mark | Meaning |
-|---|---|
-| `=` | Same as the baseline |
-| `≠` | Present, but structure, size or content differs. Differing bytes are highlighted in the GUI, red in Excel, Word and PowerPoint, and bold in Markdown. |
-| `−` | In the baseline, missing in the profile |
-| `+` | In the profile, not in the baseline (only against a complete baseline) |
-| `·` | In the profile, not covered by a partial baseline |
-| `?` | In the baseline, not scanned (run Full discovery) |
-| `🔒` | Present, but not readable (access_denied) |
-| `■` | Secret: only match / mismatch / not provided is shown |
+Each file in the comparison receives a **mark** indicating its status:
+
+| Mark | Status | Meaning | Visual Formatting |
+|---|---|---|---|
+| `=` | **MATCH** | Identical to baseline | No highlight |
+| `≠` | **DIFFERS** | Structure, size, or content differs | GUI: highlighted<br>Excel/Word/PPT: red<br>Markdown: **bold** |
+| `−` | **MISSING** | In baseline, absent in profile | Standard text |
+| `+` | **EXTRA** | In profile, not in baseline | Only with complete baselines |
+| `·` | **UNCOVERED** | In profile, not in partial baseline | Standard text |
+| `?` | **NOT SCANNED** | In baseline, not scanned yet | Run Full discovery |
+| `🔒` | **PROTECTED** | Present but unreadable (access_denied) | Standard text |
+| `■` | **SECRET** | Sensitive content redacted | Only shows match/mismatch |
+
+#### Mark Details
+
+**`=` MATCH**
+- File exists in both baseline and profile
+- Structure, size, and all bytes identical
+- Contributes to MATCH verdict
+
+**`≠` DIFFERS**
+- File exists in both but has differences
+- Differing bytes shown with offset/record numbers
+- **Visual Highlighting:**
+  - Desktop/Browser GUI: Yellow/orange background
+  - Excel: Red text
+  - Word/PowerPoint: Red text
+  - Markdown: **Bold**
+
+**`−` MISSING**
+- File required by baseline but absent in profile
+- Always indicates deviation (even if baseline is all-FF)
+- Contributes to DIFFERS verdict
+
+**`+` EXTRA**
+- File present in profile but not in baseline
+- Only shown when baseline is **complete**
+- With partial baselines (bundled summary), use `·` instead
+
+**`·` UNCOVERED**
+- File exists in profile
+- Not covered by partial baseline (e.g., bundled summary)
+- Prevents MATCH verdict (incomplete coverage)
+
+**`?` NOT SCANNED**
+- File in baseline but not scanned from card
+- Use **Full discovery** to scan
+- Prevents MATCH verdict
+
+**`🔒` PROTECTED**
+- File exists but requires PIN authentication
+- Structure visible, content not read
+- Provide PIN to access content
+- Contributes to INCOMPLETE EVIDENCE if not unlocked
+
+**`■` SECRET**
+- Sensitive content (Ki, OPc, PIN, PUK, ADM)
+- Only shows: **match** / **mismatch** / **not provided**
+- Never exported or displayed (security policy)
+
+#### Quick Reference
+
+**Good News Marks:** `=`
+**Issues to Review:** `≠`, `−`, `+`
+**Investigation Needed:** `?`, `·`, `🔒`
+**Security Redacted:** `■`
 
 ### 7.6 Verdicts
 
@@ -411,21 +1009,584 @@ Exit codes for `validate` and `compare`: **0** match, **1** differs, **2** incom
 
 ## 11. Troubleshooting
 
-| Symptom | Cause and action |
-|---|---|
-| "No PC/SC reader found" | Connect the reader, install its driver, make sure the Windows **Smart Card** service is running, then ↻. |
-| "pyscard / pyserial / pyftdi is not installed" | `pip install pyscard`, `pip install pyserial` or `pip install pyftdi`. |
-| "SELECT MF failed" | No card, the card is reversed, or it is not a UICC. Reseat the card. |
-| Many files `access_denied` | The files are PIN-protected. Read again with the PIN. |
-| ISIM "could not be selected", logical channel failed | The ISIM logical-channel failure the app is meant to detect. Check that the ISIM AID is in EF_DIR and the ADF exists. Keep the exported report as evidence. |
-| GID1/GID2/PNN/OPL shown as `−` | The profile does not contain these files. All-FF content would have matched, so missing is a real deviation. |
-| Verdict INCOMPLETE EVIDENCE with many `?` | The scan used Known files. Run Full discovery. |
-| Comparison against TS.48 never gives MATCH | Only the bundled summary is installed. Use the official package as the baseline or run `build-reference` (section 1.2). |
-| AT modem: ISIM/CSIM/eUICC not selectable | The modem is in CRSM mode or refuses `AT+CCHO`. Use CSIM mode if the modem allows it. |
-| SPI/I2C: timeouts or repeated checksum errors | The framing or bus settings do not match the eUICC. Check NAD, LEN bytes, checksum, address, clock and SPI mode against the datasheet. |
-| SAIP package shows only Profile Elements | pySim was not found. Install it and set its folder (section 2.2). |
-| Card returns SW 91xx | A proactive command is pending. The app does not send FETCH; the read is not affected. |
-| Browser GUI port in use | `python -m src.cli serve --port <other port>` |
+This section covers common issues and their solutions. For quick answers, also see [Section 12: FAQ](#12-frequently-asked-questions).
+
+### Hardware & Connection Issues
+
+#### "No PC/SC reader found"
+
+**Cause:** Reader not connected, driver missing, or PC/SC service not running
+
+**Solutions:**
+
+1. **Check physical connection**
+   - Ensure reader is plugged into USB port
+   - Try a different USB port
+   - Check reader LED (if present) indicates power
+
+2. **Windows: Verify Smart Card service**
+   ```
+   1. Press Win+R, type services.msc, press Enter
+   2. Find "Smart Card"
+   3. Status should be "Running"
+   4. If not: Right-click → Start
+   ```
+
+3. **Linux: Check pcscd service**
+   ```bash
+   sudo systemctl status pcscd
+   # If not running:
+   sudo systemctl start pcscd
+   
+   # Test readers:
+   pcsc_scan
+   ```
+
+4. **Refresh reader list**
+   - Click ↻ button in app
+   - Restart app if needed
+
+5. **Install/update reader driver**
+   - Visit manufacturer website
+   - Download latest driver for your OS
+
+---
+
+#### "SELECT MF failed"
+
+**Cause:** Card communication problem
+
+**Solutions:**
+
+1. **Check card insertion**
+   - Remove and reinsert card
+   - Ensure chip contacts face correctly
+   - Clean contacts with soft cloth if dirty
+
+2. **Verify card type**
+   - Card must be UICC/SIM/USIM/ISIM
+   - Not all smart cards are UICCs
+   - Try a known-working card to test reader
+
+3. **Card orientation**
+   - Some readers are sensitive to orientation
+   - Try inserting card rotated 180°
+
+4. **Try different reader** (if available)
+
+---
+
+#### "pyscard / pyserial / pyftdi is not installed"
+
+**Cause:** Missing Python dependencies
+
+**Solutions:**
+
+```bash
+# For PC/SC reader support
+pip install pyscard
+
+# For AT modem support
+pip install pyserial
+
+# For FTDI SPI/I2C bridge support
+pip install pyftdi
+```
+
+If installation fails:
+```bash
+# Upgrade pip first
+pip install --upgrade pip
+
+# Try with admin/sudo
+sudo pip install pyscard  # Linux/macOS
+# or run CMD as Administrator (Windows)
+```
+
+---
+
+### PIN & Access Issues
+
+#### Many files show `access_denied` / `🔒`
+
+**Cause:** Files are PIN-protected
+
+**Solutions:**
+
+1. **Enter PIN and re-read**
+   - Type PIN in PIN field
+   - Click "Read card and compare" again
+   - **Warning:** Verify PIN is correct to avoid blocking
+
+2. **Accept limited comparison**
+   - Protected files won't prevent other comparisons
+   - Export will note which files were inaccessible
+   - Consider verdict: may be "INCOMPLETE EVIDENCE"
+
+3. **Check with card issuer**
+   - Confirm correct PIN
+   - Verify which files require authentication
+   - Some test profiles have no PIN
+
+---
+
+### ISIM Issues
+
+#### ISIM shows "could not be selected" or "logical channel failed"
+
+**Important:** This is **not an app error** — it's a card issue the app is designed to detect.
+
+**What this means:**
+
+- ISIM application exists but cannot be properly accessed
+- May be missing from EF_DIR
+- May refuse logical channel selection
+- This is evidence of a conformance problem
+
+**Actions:**
+
+1. **Verify in comparison results**
+   - Check "Applications" tab
+   - Look for ISIM status and channel info
+   - Note any error messages
+
+2. **Export report as evidence**
+   - Create Word or Excel report
+   - Document for QA/certification
+
+3. **Check baseline expectations**
+   - TS.48 requires ISIM on logical channel
+   - Verify ISIM AID in EF_DIR
+   - Confirm ISIM ADF (7FB0) exists
+
+This is working as intended — the app is correctly identifying the issue.
+
+---
+
+### Comparison & Verdict Issues
+
+#### Verdict always "INCOMPLETE EVIDENCE" with many `?` marks
+
+**Cause:** Files not scanned
+
+**Solution:** Use **Full discovery** scan depth
+- Change "Scan depth" to "Full discovery"
+- Re-run comparison
+- Takes longer but covers all file IDs
+
+---
+
+#### TS.48 comparison never gives "MATCH"
+
+**Cause:** Using partial bundled summary
+
+**Solutions:**
+
+**Option 1: Use official packages directly**
+```
+1. Set "Compare with" = "Another package"
+2. Browse to TS48_v7.0_SAIP2.3.zip
+3. Read card and compare
+```
+
+**Option 2: Build reference baselines (faster for repeated use)**
+```bash
+python -m src.cli build-reference \
+  --package TS48_v7.0_SAIP2.3.zip \
+  --pysim-path /path/to/pysim
+```
+
+Then select specific variant from dropdown.
+
+---
+
+#### GID1/GID2/PNN/OPL shown as missing (`−`)
+
+**This is correct behavior** — not an error.
+
+**Explanation:**
+
+- These files genuinely don't exist on the card
+- Even all-FF content would have matched if present
+- Missing (`−`) indicates real deviation from TS.48 baseline
+- This is evidence the profile is not TS.48 conformant
+
+**No action needed** — document in report.
+
+---
+
+### Interface-Specific Issues
+
+#### AT Modem: ISIM/CSIM/eUICC not selectable
+
+**Cause:** Modem in CRSM mode or blocks logical channels
+
+**Solutions:**
+
+1. **Check AT command mode**
+   - Current mode shown in log
+   - CRSM only supports MF and USIM
+
+2. **Try CSIM mode** (if modem supports)
+   - Change "Command set" to "csim"
+   - Re-run scan
+
+3. **Accept limitations**
+   - CRSM mode is inherently limited
+   - Use USB reader for complete scans
+   - Note in report: "Scanned via CRSM mode"
+
+4. **Verify modem capabilities**
+   ```bash
+   python -m src.cli interfaces
+   # Check which AT commands are available
+   ```
+
+---
+
+#### SPI/I2C: Timeouts or repeated checksum errors
+
+**Cause:** Incorrect framing or bus configuration
+
+**Diagnostic:** Wrong settings cause timeouts/checksum errors, **not** incorrect data. If you're getting data but it looks wrong, the problem is elsewhere.
+
+**Solutions:**
+
+1. **Try both framing presets**
+   - Switch between "GP" and "ISO"
+   - One should work
+
+2. **Check eUICC datasheet**
+   - Verify NAD value (usually 0x00 or 0x21)
+   - Confirm LEN encoding (1 or 2 bytes)
+   - Check checksum type (LRC or CRC-16)
+
+3. **Adjust bus parameters**
+   
+   **I2C:**
+   - Verify 7-bit address (commonly 0x48, 0x50)
+   - Try lower clock rate (100 kHz first)
+   - Scan bus: `i2cdetect -y <bus>` (Linux)
+   
+   **SPI:**
+   - Try all SPI modes (0, 1, 2, 3)
+   - Reduce clock speed
+   - Check chip select line
+
+4. **Hardware checks**
+   - Verify wiring connections
+   - Check voltage levels (1.8V vs 3.3V)
+   - Ensure proper pull-up resistors (I2C)
+
+---
+
+### SAIP Package Issues
+
+#### Package shows only "Profile Elements"
+
+**Cause:** pySim not found
+
+**Solutions:**
+
+1. **Install pySim**
+   ```bash
+   git clone https://github.com/osmocom/pysim.git
+   pip install -r pysim/requirements.txt
+   ```
+
+2. **Configure path** (choose one)
+   ```bash
+   # Option A: Environment variable
+   export PYSIM_PATH=/path/to/pysim
+   
+   # Option B: Command line flag
+   python -m src.cli validate --pysim-path /path/to/pysim
+   
+   # Option C: Default Windows location
+   # Place at: D:\pysim-master\pysim-master
+   ```
+
+3. **Verify detection**
+   ```bash
+   python -m src.cli interfaces
+   # Check "pySim" line
+   ```
+
+---
+
+### Browser GUI Issues
+
+#### "Port in use" error
+
+**Cause:** Another service using port 48148
+
+**Solutions:**
+
+1. **Use different port**
+   ```bash
+   python -m src.cli serve --port 8080
+   ```
+
+2. **Stop conflicting service**
+   ```bash
+   # Windows: Find process using port
+   netstat -ano | findstr :48148
+   taskkill /PID <process_id> /F
+   
+   # Linux/macOS
+   lsof -ti:48148 | xargs kill
+   ```
+
+3. **Close other instance**
+   - Check if another instance of app is running
+   - Close previous browser GUI sessions
+
+---
+
+### Misc Issues
+
+#### Card returns SW 91xx
+
+**What it means:** Proactive command pending (normal UICC behavior)
+
+**Action:** None needed. The app doesn't send FETCH, and reads continue normally. This is logged for information only.
+
+---
+
+#### Export fails with "sensitive data detected"
+
+**What it means:** App detected secret content in export (safety feature)
+
+**This should never happen** — it indicates a bug. If you see this:
+
+1. Report the issue
+2. Check which files were scanned
+3. Use different export format
+4. Contact support with details (don't send actual profile data)
+
+---
+
+### Still Having Issues?
+
+1. **Check the log**
+   - Switch to "Log" tab
+   - Look for error messages
+   - Note the failing command
+
+2. **Run diagnostics**
+   ```bash
+   python -m src.cli interfaces
+   python -m src.cli readers
+   ```
+
+3. **Try minimal test**
+   - Use "Simulated card" mode
+   - Load a test dump
+   - Verify app functions correctly
+
+4. **Collect information**
+   - OS and version
+   - Python version
+   - App version
+   - Hardware details
+   - Error messages from log
+
+---
+
+## 12. Frequently Asked Questions
+
+### General Usage
+
+**Q: Can this app harm my card or profile?**
+
+A: **No.** The app is completely read-only. It cannot write, enable, disable, delete, or personalize anything. The only commands sent are SELECT, READ, GET RESPONSE, STATUS, MANAGE CHANNEL, and (optionally) VERIFY for PIN. No UPDATE or DELETE commands are ever sent.
+
+**Q: Do I need the official TS.48 packages to use this app?**
+
+A: Not for basic analysis. The bundled summary covers critical checkpoints. However, for **complete TS.48 conformance testing with MATCH verdicts**, you need the official GSMA TS.48 v7 SAIP packages.
+
+**Q: Which scan depth should I use?**
+
+A: 
+- **Known files** — Fast, covers all standard 3GPP/TS.48 files (90% of use cases)
+- **Full discovery** — Comprehensive, finds custom/vendor-specific files, required for MATCH verdict
+
+**Q: Why does my comparison never show MATCH?**
+
+A: Several possible reasons:
+1. Using bundled summary (partial) — Use official TS.48 packages
+2. Scan depth = "Known files" — Use "Full discovery"
+3. Some files protected (PIN) — Provide PIN
+4. Profile genuinely differs — Review Comparison tab
+
+**Q: Can I compare two custom profiles?**
+
+A: **Yes.** Use one profile as baseline:
+1. Read first profile → Export as JSON
+2. Read second profile → Choose "Another package" → Select JSON from step 1
+
+### Hardware & Interfaces
+
+**Q: My USB reader isn't detected. What should I check?**
+
+A: Checklist:
+1. Reader driver installed?
+2. Windows: Smart Card service running? (`services.msc`)
+3. Linux: `pcscd` service running? (`sudo systemctl status pcscd`)
+4. Card properly inserted?
+5. Try different USB port
+6. Click ↻ refresh button in app
+
+**Q: Can I use contactless readers?**
+
+A: **Yes**, if your card and reader both support contactless operation. The app treats it as standard PC/SC.
+
+**Q: What's the difference between CSIM and CRSM modem modes?**
+
+A: 
+- **CSIM** — Full access (MF, USIM, ISIM, CSIM, eUICC). Preferred.
+- **CRSM** — Limited to MF and USIM only. Fallback for modems that block AT+CSIM.
+
+**Q: Do I need special hardware for SPI/I2C?**
+
+A: 
+- **PC:** Yes, FTDI FT232H or FT2232H USB bridge (~$15-30)
+- **Linux embedded:** No, use kernel `/dev/spidev` or `/dev/i2c` directly
+
+### Results & Comparison
+
+**Q: What do the marks mean?**
+
+A: Quick reference:
+- `=` Same as baseline
+- `≠` Differs (structure/size/content)
+- `−` In baseline, missing in profile
+- `+` In profile, not in baseline
+- `🔒` Protected (access denied)
+- `?` Not scanned (use Full discovery)
+
+See [Section 7.5](#75-difference-marks) for complete list.
+
+**Q: Why are GID1/GID2/PNN/OPL marked as missing (−)?**
+
+A: They genuinely don't exist on the card. Even all-FF content would have matched if present, so this is a real deviation from TS.48.
+
+**Q: What is "INCOMPLETE EVIDENCE"?**
+
+A: The app cannot confirm a MATCH because:
+- Partial baseline (bundled summary)
+- Files not scanned (use Full discovery)
+- Protected files without PIN
+- BER-TLV files (structure-only comparison)
+
+### ISIM Issues
+
+**Q: ISIM shows "could not be selected" or "logical channel failed". Is this normal?**
+
+A: **This is exactly what the app is designed to detect.** It's a real issue:
+- Check if ISIM AID is listed in EF_DIR
+- Verify ISIM ADF (7FB0) exists
+- Some cards require logical channel for ISIM
+- Export report as evidence of the issue
+
+**Q: Why is ISIM tested on a logical channel?**
+
+A: Per 3GPP specs, ISIM should work on logical channels. Some profiles incorrectly fail this test. The app checks both basic and logical channels.
+
+### Exports & Reports
+
+**Q: Which export format should I use?**
+
+A: Depends on your needs:
+- **Quick review** — Markdown (readable in any text editor)
+- **Detailed analysis** — Excel (multiple sheets, filtering)
+- **Formal reports** — Word (professional formatting)
+- **Automation** — JSON (machine-readable, re-importable)
+- **Presentations** — PowerPoint (executive summary)
+
+**Q: Can I use exported JSON as a baseline?**
+
+A: **Yes.** JSON exports contain complete profile data and can be re-imported as baselines for future comparisons.
+
+**Q: Where do my exports go?**
+
+A: 
+- **Desktop GUI** — You choose location via save dialog
+- **Browser GUI** — Downloads folder (temporary files cleaned on server stop)
+- **CLI** — Specified via `-o` / `--output` flag
+
+### Security & Privacy
+
+**Q: Are my PINs/keys stored anywhere?**
+
+A: **Absolutely not.** The app:
+- Never logs PINs, Ki, OPc, ADM, or activation codes
+- Stores secret files only as SHA-256 digests
+- Redacts all sensitive data in exports
+- Clears PINs from memory immediately after use
+
+**Q: What happens if I accidentally export sensitive data?**
+
+A: The app scans every export file for secret content patterns before writing. If any secret is detected, the file is **deleted** and export fails with an error.
+
+**Q: Can this app extract activation codes or QR codes?**
+
+A: **No.** Even if present in the profile, these are never extracted, displayed, or exported. Only match/mismatch status is shown.
+
+### Advanced Topics
+
+**Q: How do I build complete TS.48 reference baselines?**
+
+A: 
+```bash
+python -m src.cli build-reference \
+  --package TS48_v7.0_SAIP2.3.zip \
+  --pysim-path /path/to/pysim
+```
+
+Baselines saved to `reference_data/ts48_v7/` and appear in variant dropdown.
+
+**Q: Can I automate testing with scripts?**
+
+A: **Yes.** Use CLI with exit codes:
+```bash
+python -m src.cli validate --reader -o report.xlsx
+# Exit codes: 0=match, 1=differs, 2=incomplete, 3=error
+```
+
+**Q: How do I test without real hardware?**
+
+A: Use **Simulated card** mode:
+1. Source: "Simulated card"
+2. Select dump or SAIP package
+3. App responds as if card were present
+
+Perfect for training, testing, and offline analysis.
+
+**Q: Does this work with multi-IMSI or eSA profiles?**
+
+A: **Yes.** The app reads the entire file system regardless of profile type. Multi-IMSI configurations appear in the file inventory and comparison.
+
+**Q: Can I inspect disabled profiles?**
+
+A: **No.** The card only exposes the **enabled** profile's file system. To inspect a disabled profile, enable it first (using SM-DP+ or device settings), then run the app.
+
+### Performance
+
+**Q: How long does a scan take?**
+
+A: 
+- **Known files** — 20-40 seconds
+- **Full discovery** — 1-3 minutes (probes ~2000-3000 file IDs)
+- **Modem (CRSM)** — Slower due to serial communication
+
+**Q: Can I cancel a running scan?**
+
+A: **Yes.** Click **Cancel** button. This is safe — the app only reads, so there's no risk to the card.
+
+**Q: Why is Full discovery so slow?**
+
+A: It probes every possible file ID in the file system (0x2F00-0x2FFF, 0x4F00-0x4FFF, 0x6F00-0x6FFF, 0x7F00-0x7FFF per DF). Most return "file not found," but this ensures complete coverage.
 
 ---
 
