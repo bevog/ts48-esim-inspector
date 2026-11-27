@@ -1,0 +1,75 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+ENV/
+env/
+.venv
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+*.cover
+
+# Reports (user-generated, not test fixtures)
+*.xlsx
+*.csv
+!tests/fixtures/*.xlsx
+!tests/fixtures/*.csv
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.bak
+temp/
+tmp/
+
+# Secrets (should never be committed)
+*.key
+*.pem
+secrets/
+credentials/
+
+# User profile data (never commit actual profiles with sensitive data)
+profiles/
+dumps/
+*.bin
+*.der
+
+# Windows
+desktop.ini
+# Portable Windows build downloads
+packaging/.cache/
+python/

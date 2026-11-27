@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TS.48 eSIM Profile Inspector</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">◈</div>
+    <div>
+      <h1>TS.48 eSIM Profile Inspector</h1>
+      <p>Read every file of an eSIM profile and compare it with the GSMA TS.48 v7 Generic Test Profile or another profile.</p>
+    </div>
+  </div>
+  <div class="pills" id="env-pills"></div>
+</header>
+
+<main class="layout">
+  <aside class="sidebar">
+    <section class="card">
+      <h2><span class="step">1</span> Source</h2>
+      <div class="segmented" role="tablist">
+        <button type="button" class="seg active" data-source="card" role="tab">Read a card</button>
+        <button type="button" class="seg" data-source="file" role="tab">Open a file</button>
+      </div>
+
+      <div id="source-card">
+        <label class="field">Interface
+          <select id="interface"></select>
+        </label>
+        <div id="interface-options"></div>
+        <fieldset class="field">
+          <legend>Scan depth</legend>
+          <div id="depths"></div>
+        </fieldset>
+        <label class="check"><input type="checkbox" id="include-euicc" checked> Read eUICC information (EID, EUICCInfo, profile list)</label>
+        <label class="field">PIN (optional)
+          <input type="password" id="pin" autocomplete="off" inputmode="numeric" placeholder="Leave empty unless files are PIN-protected">
+        </label>
+        <p class="hint warn">Each wrong PIN uses up one attempt. The PIN is sent only in VERIFY and is never shown, logged or exported.</p>
+      </div>
+
+      <div id="source-file" hidden>
+        <label class="field">Dump or package
+          <input type="file" id="source-upload" accept=".json,.txt,.hex,.der,.upp,.bin,.zip">
+        </label>
+        <label class="field">…or a path on this computer (for unpacked folders)
+          <input type="text" id="source-path" placeholder="D:\profiles\TS48_v7.0_SAIP2.3.zip">
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="step">2</span> Compare with</h2>
+      <label class="field">Baseline
+        <select id="baseline-kind"></select>
+      </label>
+      <div id="baseline-ts48">
+        <label class="field">TS.48 package variant
+          <select id="variant"></select>
+        </label>
+        <p class="hint" id="variant-hint"></p>
+      </div>
+      <div id="baseline-file" hidden>
+        <label class="field">Baseline file
+          <input type="file" id="baseline-upload" accept=".json,.txt,.der,.upp,.zip">
+        </label>
+        <label class="field">…or a path on this computer
+          <input type="text" id="baseline-path" placeholder="D:\profiles\operator_profile.der">
+        </label>
+        <label class="field">Package inside a zip (optional)
+          <input type="text" id="baseline-member" placeholder="Leave empty to try every package and pick the best fit">
+        </label>
+      </div>
+    </section>
+
+    <div class="actions">
+      <button type="button" id="run" class="primary">Read card and compare</button>
+      <button type="button" id="cancel" class="ghost" hidden>Cancel</button>
+      <button type="button" id="recompare" class="ghost" disabled>Compare again</button>
+    </div>
+
+    <section class="card">
+      <h2><span class="step">3</span> Export</h2>
+      <div class="export-grid" id="exports"></div>
+      <p class="hint">Exports never contain Ki/K, OPc, ADM, PIN, PUK or activation secrets.</p>
+    </section>
+  </aside>
+
+  <section class="content">
+    <div id="banner" class="banner empty">
+      <div class="banner-title">No profile yet</div>
+      <div class="banner-text">Choose a card interface and select <b>Read card and compare</b>, or open a dump or SAIP package.</div>
+    </div>
+    <div id="error" class="alert" hidden></div>
+    <div id="progress" class="progress" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <div><div id="progress-title">Working…</div><div id="progress-line" class="mono small"></div></div>
+    </div>
+
+    <div class="chips" id="chips"></div>
+
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab active" data-tab="compare">Comparison</button>
+      <button type="button" class="tab" data-tab="files">Files</button>
+      <button type="button" class="tab" data-tab="apps">Applications</button>
+      <button type="button" class="tab" data-tab="euicc">eUICC</button>
+      <button type="button" class="tab" data-tab="log">Log</button>
+    </nav>
+
+    <div class="panel" data-panel="compare">
+      <div class="toolbar">
+        <input type="search" id="compare-filter" placeholder="Filter by path, name or detail">
+        <label class="check"><input type="checkbox" id="only-diff"> Differences only</label>
+      </div>
+      <div class="table-wrap"><table id="compare-table"><thead><tr><th>Mark</th><th>Path</th><th>Name</th><th>Expected</th><th>Actual</th><th>Details</th></tr></thead><tbody></tbody></table></div>
+      <div class="empty-state" id="compare-empty">The comparison appears here after a read.</div>
+      <div id="fit" class="fit" hidden></div>
+    </div>
+
+    <div class="panel" data-panel="files" hidden>
+      <div class="toolbar">
+        <input type="search" id="files-filter" placeholder="Filter files">
+        <label class="check"><input type="checkbox" id="show-missing"> Also list files that were not on the card</label>
+      </div>
+      <div class="table-wrap"><table id="files-table"><thead><tr><th>Path</th><th>Name</th><th>Structure</th><th>Size</th><th>Status</th><th>SW</th><th>Content</th></tr></thead><tbody></tbody></table></div>
+      <div class="empty-state" id="files-empty">No files read yet.</div>
+    </div>
+
+    <div class="panel" data-panel="apps" hidden>
+      <div class="table-wrap"><table id="apps-table"><thead><tr><th>Mark</th><th>Application</th><th>Expected AID</th><th>Actual AID</th><th>In EF_DIR</th><th>Channel</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+      <ul id="app-issues" class="issues"></ul>
+      <div id="secrets"></div>
+    </div>
+
+    <div class="panel" data-panel="euicc" hidden>
+      <div class="table-wrap"><table id="euicc-table"><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody></tbody></table></div>
+      <div class="empty-state" id="euicc-empty">eUICC information appears here after a card read.</div>
+    </div>
+
+    <div class="panel" data-panel="log" hidden>
+      <pre id="log" class="log"></pre>
+    </div>
+
+    <section id="legend" class="legend"></section>
+  </section>
+</main>
+
+<div id="drawer" class="drawer" hidden>
+  <div class="drawer-inner">
+    <button type="button" class="close" id="drawer-close" aria-label="Close">×</button>
+    <h3 id="drawer-title"></h3>
+    <div id="drawer-body"></div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

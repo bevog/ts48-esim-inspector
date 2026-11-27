@@ -1,0 +1,70 @@
+{
+  "profile_name": "Sample TS.48 Profile",
+  "version": "test",
+  
+  "applications": {
+    "USIM": {
+      "aid": "A0000000871002FF33FF0189",
+      "file_id": "7FD0"
+    },
+    "ISIM": {
+      "aid": "A0000000871004FF49FF0589",
+      "file_id": "7FB0"
+    }
+  },
+  
+  "files": [
+    {
+      "file_id": "3F00",
+      "type": "MF",
+      "description": "Master File"
+    },
+    {
+      "file_id": "2F00",
+      "parent": "3F00",
+      "type": "EF",
+      "structure": "linear_fixed",
+      "record_size": 48,
+      "num_records": 2,
+      "description": "EF.DIR"
+    },
+    {
+      "file_id": "6F3E",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "length": 2,
+      "content": "FFFF",
+      "description": "EF_GID1"
+    },
+    {
+      "file_id": "6F3F",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "length": 2,
+      "content": "FFFF",
+      "description": "EF_GID2"
+    },
+    {
+      "file_id": "6FC5",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "linear_fixed",
+      "record_size": 20,
+      "num_records": 5,
+      "access_type": "RECORD",
+      "description": "EF_PNN"
+    },
+    {
+      "file_id": "6FC6",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "linear_fixed",
+      "record_size": 8,
+      "num_records": 10,
+      "access_type": "RECORD",
+      "description": "EF_OPL"
+    }
+  ]
+}

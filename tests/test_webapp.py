@@ -1,0 +1,122 @@
+"""Browser GUI API: local-only access, a full load/compare/export round trip, no secrets."""
+
+import http.client
+import json
+import threading
+import time
+
+import pytest
+
+from src import webapp
+from src.profile_reader import ProfileData
+from tests.synthetic import FAKE_SECRET, build_profile
+
+
+@pytest.fixture(scope='module')
+def server():
+    srv = webapp.make_server(0)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    yield srv.server_address[1]
+    srv.shutdown()
+    srv.server_close()
+
+
+def request(port, method, path, body=None, headers=None, host='127.0.0.1'):
+    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=30)
+    head = {'Host': f'{host}:{port}'}
+    head.update(headers or {})
+    if isinstance(body, (dict, list)):
+        body = json.dumps(body).encode()
+        head.setdefault('Content-Type', 'application/json')
+    conn.request(method, path, body=body, headers=head)
+    response = conn.getresponse()
+    data = response.read()
+    conn.close()
+    return response.status, data, dict(response.getheaders())
+
+
+def post(port, path, body=None, **kwargs):
+    headers = {'X-Inspector': '1'}
+    headers.update(kwargs.pop('headers', {}))
+    return request(port, 'POST', path, body if body is not None else {}, headers=headers, **kwargs)
+
+
+def wait_job(port):
+    for _ in range(600):
+        status, data, _ = request(port, 'GET', '/api/job')
+        job = json.loads(data)
+        if job['state'] != 'running':
+            return job
+        time.sleep(0.05)
+    raise AssertionError('job did not finish')
+
+
+def saved_scan(tmp_path):
+    """The synthetic profile as a JSON dump, the format a saved scan uses."""
+    profile = build_profile()
+    records = [dict(rec) for rec in profile.file_records]
+    path = tmp_path / 'scan.json'
+    path.write_text(json.dumps({'complete': True, 'applications': profile.applications, 'files': records}))
+    return path
+
+
+def test_static_page_and_meta(server):
+    status, data, headers = request(server, 'GET', '/')
+    assert status == 200 and b'TS.48 eSIM Profile Inspector' in data
+    assert 'default-src' in headers['Content-Security-Policy']
+    meta = json.loads(request(server, 'GET', '/api/meta')[1])
+    assert set(meta['interfaces']) == {'pcsc', 'at', 'spi', 'i2c', 'i3c', 'simulated'}
+    assert set(meta['formats']) == {'md', 'json', 'xlsx', 'csv', 'docx', 'pptx'}
+
+
+def test_foreign_host_is_refused(server):
+    assert request(server, 'GET', '/api/meta', host='evil.example')[0] == 403
+
+
+def test_post_without_inspector_header_is_refused(server):
+    status, _, _ = request(server, 'POST', '/api/cancel', {})
+    assert status == 403
+
+
+def test_path_traversal_is_refused(server):
+    assert request(server, 'GET', '/../webapp.py')[0] == 404
+
+
+def test_simulated_scan_compare_and_export(server, tmp_path):
+    source = saved_scan(tmp_path)
+    status, data, _ = post(server, '/api/upload', source.read_bytes(), headers={'X-Filename': 'scan.json'})
+    token = json.loads(data)['upload']
+    status, _, _ = post(server, '/api/scan', {
+        'kind': 'simulated', 'upload': token, 'depth': 'full', 'include_euicc': False, 'pin': '1234',
+        'baseline': {'kind': 'file', 'path': str(source)}})
+    assert status == 200
+    job = wait_job(server)
+    assert job['state'] == 'done', job
+    assert '1234' not in json.dumps(job)
+
+    result = json.loads(request(server, 'GET', '/api/result')[1])
+    assert result['verdict'] == 'MATCH'
+    profile = json.loads(request(server, 'GET', '/api/profile')[1])
+    assert any(row['Path'] == 'ADF.USIM/6FC5' for row in profile['files'])
+    assert FAKE_SECRET not in json.dumps(profile)
+
+    detail = json.loads(request(server, 'GET', '/api/file?key=ADF.USIM/6F08')[1])
+    assert FAKE_SECRET not in json.dumps(detail)
+    pnn = json.loads(request(server, 'GET', '/api/file?key=ADF.USIM/6FC5')[1])
+    assert pnn['records_hex'] == ['FF' * 20] * 5
+
+    for fmt in ('md', 'xlsx', 'csv'):
+        status, data, _ = post(server, '/api/export', {'format': fmt})
+        assert status == 200
+        url = json.loads(data)['url']
+        status, payload, headers = request(server, 'GET', url)
+        assert status == 200 and payload
+        assert FAKE_SECRET.encode() not in payload
+        assert 'attachment' in headers['Content-Disposition']
+
+
+def test_compare_again_against_summary_is_not_a_match(server):
+    status, data, _ = post(server, '/api/compare', {'baseline': {'kind': 'ts48', 'variant': 'summary'}})
+    assert status == 200
+    assert json.loads(data)['verdict'] != 'MATCH'
