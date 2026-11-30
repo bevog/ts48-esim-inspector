@@ -441,7 +441,10 @@ async function openFile(key) {
     body.replaceChildren(kv([['File ID', record.file_id], ['Application', record.application], ['Structure', record.structure],
       ['Size', record.length], ['Record size', record.record_size], ['Records', record.num_records], ['Access', record.access_type],
       ['Channel', record.channel], ['Status', record.read_status], ['Status word', record.sw], ['AID', record.aid], ['Note', record.content_note || record.notes]]));
-    if (record.content_hex === '[REDACTED]' || record.sensitive) {
+    const secret = record.content_hex === '[REDACTED]' || record.sensitive;
+    const isDir = ['df', 'adf', 'mf'].includes(String(record.structure || '').toLowerCase())
+      || ['DF', 'ADF', 'MF'].includes(String(record.type || ''));
+    if (secret) {
       body.append(el('p', { class: 'redacted' }, 'Secret file: content is never shown.'));
     } else if (record.records_hex && Array.isArray(record.records_hex)) {
       body.append(el('h3', {}, 'Records'), hexView(record.records_hex.join(''), [], record.record_size || (record.records_hex[0] || '').length / 2));
@@ -449,6 +452,40 @@ async function openFile(key) {
       body.append(el('h3', {}, 'Content'), hexView(record.content_hex, [], 0));
     }
     if (record.fcp_hex && record.fcp_hex !== '[REDACTED]') body.append(el('h3', {}, 'FCP'), el('div', { class: 'hex' }, record.fcp_hex.match(/../g).join(' ')));
+    if (!secret && !isDir) {
+      body.append(el('h3', {}, 'Edit content (offline — not written to the card)'));
+      const isRecord = String(record.structure || '').toLowerCase() === 'linear_fixed'
+        || String(record.structure || '').toLowerCase() === 'cyclic'
+        || record.access_type === 'RECORD';
+      const area = el('textarea', {
+        rows: '6',
+        style: 'width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12px;',
+        placeholder: isRecord ? 'One hex record per line' : 'Hex content',
+      });
+      area.value = isRecord
+        ? (record.records_hex || []).join('\n')
+        : (record.content_hex || '');
+      const apply = el('button', { type: 'button' }, 'Apply edit');
+      apply.addEventListener('click', async () => {
+        try {
+          const payload = { key };
+          if (isRecord) {
+            payload.records_hex = area.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+          } else {
+            payload.content_hex = area.value.trim();
+          }
+          const result = await api('/api/file/edit', payload);
+          state.profile = result.profile;
+          state.result = null;
+          renderAll();
+          showError('');
+          await openFile(key);
+        } catch (error) {
+          showError(error.message);
+        }
+      });
+      body.append(area, el('p', { class: 'small' }, 'Save with Export → JSON. Edits stay in memory until then.'), apply);
+    }
     $('#drawer').hidden = false;
   } catch (error) {
     showError(error.message);
