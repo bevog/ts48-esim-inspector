@@ -78,6 +78,7 @@ def _profile_summary(profile) -> Dict[str, Any]:
         'euicc': [list(pair) for pair in euicc_rows(profile.euicc)],
         'errors': profile.errors,
         'warnings': profile.warnings,
+        'edited': bool(getattr(profile, 'edited', False)),
     }
 
 
@@ -289,6 +290,21 @@ class Handler(BaseHTTPRequestHandler):
                 token = uuid.uuid4().hex
                 STATE.downloads[token] = written
                 return self._json({'url': f'/api/download/{token}', 'name': written.name})
+            if route == '/api/file/edit':
+                if STATE.profile is None:
+                    return self._error('Read a card or load a file first')
+                key = data.get('key') or ''
+                svc.set_file_content(STATE.profile, key,
+                                     content_hex=data.get('content_hex'),
+                                     records_hex=data.get('records_hex'))
+                STATE.diff = None
+                STATE.log(f'Offline edit applied to {key} (not written to a card)')
+                return self._json({
+                    'ok': True,
+                    'key': key,
+                    'edited': True,
+                    'profile': _profile_summary(STATE.profile),
+                })
             if route == '/api/pysim':
                 svc.set_pysim_path(data.get('path') or None)
                 return self._json(svc.environment_status())

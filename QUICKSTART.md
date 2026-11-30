@@ -35,6 +35,8 @@ Marks: `=` same · `≠` differs · `−` missing · `+` extra · `·` outside a
 
 The bundled TS.48 summary alone never gives MATCH. For a full TS.48 check, use the official package as the baseline, or run once:
 
+Offline edit: after a load, use the **Files** tab (Editable only / Apply edit) or `python -m src.cli edit` / `edit-batch`. Edits are offline JSON only — never written to the card.
+
 ```cmd
 python -m src.cli build-reference --package TS48_v7.0_SAIP2.3.zip --pysim-path D:\pysim-master\pysim-master
 ```

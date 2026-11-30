@@ -550,6 +550,90 @@ def check_reference():
         sys.exit(1)
 
 
+@cli.command('edit')
+@click.option('--input', '-i', 'input_path', required=True,
+              help='Profile dump/package/saved scan to edit (output is always JSON)')
+@click.option('--output', '-o', 'output_path', required=True, help='Output JSON profile path')
+@click.option('--key', help='Canonical file path to edit (e.g. ADF.USIM/6F3E)')
+@click.option('--hex', 'content_hex', help='New content as hex (transparent files)')
+@click.option('--records', 'records_text', help='Record hex values separated by commas or newlines')
+@click.option('--patch', 'patch_path', type=click.Path(exists=True), help='Patch JSON with an edits list')
+@click.option('--pysim-path', help='Folder that contains pySim (for SAIP package decoding)')
+def edit_cmd(input_path, output_path, key, content_hex, records_text, patch_path, pysim_path):
+    """Edit file content offline and save a JSON profile. Does not write to a card."""
+    if pysim_path:
+        svc.set_pysim_path(pysim_path)
+    if bool(patch_path) == bool(key):
+        raise click.UsageError('Give either --patch or --key (with --hex and/or --records).')
+    try:
+        profile = svc.load_file(input_path)
+        if patch_path:
+            results = svc.apply_patch(profile, svc.load_patch(patch_path))
+            failed = [item for item in results if not item['ok']]
+            for item in results:
+                if item['ok']:
+                    click.echo(f"  ok  {item['key']}")
+                else:
+                    click.echo(f"  !   {item['key']}: {item.get('error')}", err=True)
+            if failed:
+                click.echo(f'{len(failed)} edit(s) failed; output not written.', err=True)
+                sys.exit(1)
+        else:
+            records = None
+            if records_text:
+                records = [part.strip() for part in records_text.replace('\n', ',').split(',') if part.strip()]
+            svc.set_file_content(profile, key, content_hex=content_hex, records_hex=records)
+            click.echo(f'Updated {key}')
+        written = svc.save_profile_json(profile, output_path)
+        click.echo(f'Saved {written} (JSON only; not written to a card)')
+    except Exception as exc:
+        click.echo(f'Error: {exc}', err=True)
+        sys.exit(1)
+
+
+@cli.command('edit-batch')
+@click.option('--dir', 'input_dir', required=True, type=click.Path(exists=True, file_okay=False),
+              help='Folder of profile JSON files')
+@click.option('--glob', 'pattern', default='*.json', show_default=True, help='Filename glob inside --dir')
+@click.option('--patch', 'patch_path', required=True, type=click.Path(exists=True),
+              help='Patch JSON applied to each profile')
+@click.option('--out-dir', required=True, type=click.Path(file_okay=False),
+              help='Output folder (inputs are never overwritten)')
+@click.option('--pysim-path', help='Folder that contains pySim (for SAIP package decoding)')
+def edit_batch_cmd(input_dir, pattern, patch_path, out_dir, pysim_path):
+    """Apply one patch JSON to many profile files. Writes only under --out-dir."""
+    if pysim_path:
+        svc.set_pysim_path(pysim_path)
+    patch = svc.load_patch(patch_path)
+    source = Path(input_dir)
+    target = Path(out_dir)
+    target.mkdir(parents=True, exist_ok=True)
+    paths = sorted(source.glob(pattern))
+    if not paths:
+        click.echo(f'No files matched {pattern} in {input_dir}', err=True)
+        sys.exit(1)
+    ok_count = failed_count = 0
+    for path in paths:
+        try:
+            profile = svc.load_file(str(path))
+            results = svc.apply_patch(profile, patch)
+            failed = [item for item in results if not item['ok']]
+            if failed:
+                failed_count += 1
+                click.echo(f'FAIL {path.name}: {failed[0].get("error")}', err=True)
+                continue
+            out_path = target / path.name
+            svc.save_profile_json(profile, str(out_path))
+            ok_count += 1
+            click.echo(f'OK   {path.name} -> {out_path}')
+        except Exception as exc:
+            failed_count += 1
+            click.echo(f'FAIL {path.name}: {exc}', err=True)
+    click.echo(f'Done: {ok_count} ok, {failed_count} failed')
+    if failed_count:
+        sys.exit(1)
+
+
 def main():
     """Entry point for CLI."""
     _utf8_console()

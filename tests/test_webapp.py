@@ -134,3 +134,22 @@ def test_save_scan_download_has_no_secrets(server):
     scan = json.loads(body)
     assert scan.get('format') == 'esim-profile-inspector/1'
     assert scan.get('records')
+
+
+def test_file_edit_api_updates_content(server, tmp_path):
+    source = saved_scan(tmp_path)
+    status, data, _ = post(server, '/api/upload', source.read_bytes(), headers={'X-Filename': 'scan.json'})
+    token = json.loads(data)['upload']
+    post(server, '/api/scan', {
+        'kind': 'simulated', 'upload': token, 'depth': 'catalog', 'include_euicc': False,
+        'baseline': {'kind': 'none'}})
+    wait_job(server)
+    status, data, _ = post(server, '/api/file/edit', {'key': 'ADF.USIM/6F3E', 'content_hex': 'BEEF'})
+    assert status == 200, data
+    payload = json.loads(data)
+    assert payload['ok'] is True
+    assert payload['profile']['edited'] is True
+    detail = json.loads(request(server, 'GET', '/api/file?key=ADF.USIM/6F3E')[1])
+    assert detail['content_hex'] == 'BEEF'
+    status, data, _ = post(server, '/api/file/edit', {'key': 'ADF.USIM/6F08', 'content_hex': '00' * 17})
+    assert status == 400
