@@ -5,10 +5,14 @@ Portable Windows package: unzip `TS48-eSIM-Inspector-2.0.0-win64.zip`, run **Che
 1. From source: install Python 3.9 or later, then in the app folder:
 
    ```cmd
-   pip install -r requirements.txt
+   pip install -e ".[dev]"
+   rem Optional PC/SC readers (needs a reader + OS PC/SC stack):
+   rem pip install -e ".[pcsc]"
    ```
 
-2. Start the app: double-click `start.bat` (desktop) or `start_web.bat` (browser, http://127.0.0.1:48148/).
+   Or: `pip install -r requirements.txt` then `python -m src.cli …`.
+
+2. Start the app: double-click `start.bat` (desktop) or `start_web.bat` (browser, http://127.0.0.1:48148/), or run `python -m src.cli serve`.
 
 3. **1 Source**: choose **Read a card**, the interface (for example **USB smart card reader (PC/SC)**) and the reader. Pick **Full discovery** for a complete comparison. Enter the PIN only if files are PIN-protected; each wrong PIN uses an attempt.
 

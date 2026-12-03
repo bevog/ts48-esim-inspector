@@ -19,6 +19,7 @@ def _utf8_console() -> None:
                 pass
 
 try:
+    from . import __version__ as _VERSION
     from . import app_service as svc
     from .baseline import build_reference
     from .diff import VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH, VERDICT_TEXT
@@ -26,6 +27,7 @@ try:
     from .exporters import SecretLeakError, critical_rows
     from .reference_loader import load_reference, validate_reference_self_consistency
 except ImportError:
+    _VERSION = '2.0.0'
     import app_service as svc
     from baseline import build_reference
     from diff import VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH, VERDICT_TEXT
@@ -35,7 +37,7 @@ except ImportError:
 
 
 @click.group()
-@click.version_option(version='2.0.0')
+@click.version_option(version=_VERSION)
 def cli():
     """TS.48 eSIM Profile Inspector: read every file of an eSIM/UICC profile and compare it
     with the GSMA TS.48 v7 Generic Test Profile or another profile. Read-only."""
@@ -369,8 +371,9 @@ def readers_cmd():
             import smartcard  # noqa: F401
             click.echo("No PC/SC readers found. Connect the reader; on Windows the Smart Card service must be running.")
         except ImportError:
-            click.echo("No PC/SC readers found: pyscard is not installed (pip install pyscard).")
-        sys.exit(1)
+            click.echo("No PC/SC readers found: pyscard is not installed (pip install 'ts48-esim-inspector[pcsc]' or pyscard).")
+        # Empty inventory is not a hard failure for scripts/CI; exit 0 with a clear message.
+        return
     click.echo("PC/SC readers:")
     for name in names:
         click.echo(f"  • {name}")

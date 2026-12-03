@@ -1,17 +1,14 @@
-# Core
+# Core runtime (matches pyproject.toml dependencies)
 openpyxl>=3.1.0,<4.0.0        # Excel import of reference workbooks and .xlsx export
 python-docx>=1.1.0,<2.0.0     # Word (.docx) export
 python-pptx>=0.6.23,<2.0.0    # PowerPoint (.pptx) export
 pyserial>=3.5,<4.0            # Cellular modem (AT command) interface
 click>=8.1.0,<9.0.0
-pandas>=2.0.0,<3.0.0
-jsonschema>=4.17.0,<5.0.0
 
-# USB smart card readers (PC/SC). Needed for live card reads through a reader.
-pyscard>=2.0.0,<3.0.0
-
-# Testing
-pytest>=7.4.0,<9.0.0
+# USB smart card readers (PC/SC). Optional: install with
+#   pip install -e ".[pcsc]"
+# or uncomment below when libpcsclite headers are available.
+# pyscard>=2.0.0,<3.0.0
 
 # Optional, install only if you need them:
 #   pyftdi>=0.55     FTDI FT232H/FT2232H bridges for SPI and I2C
