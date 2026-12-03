@@ -171,6 +171,39 @@ def load_patch(path: str) -> Dict[str, Any]:
     return _load(path)
 
 
+def is_editable(profile: ProfileData, key: str) -> bool:
+    try:
+        from .profile_edit import is_editable as _check
+    except ImportError:
+        from profile_edit import is_editable as _check
+    return _check(profile, key)
+
+
+def describe_edit_target(profile: ProfileData, key: str) -> Dict[str, Any]:
+    try:
+        from .profile_edit import describe_edit_target as _describe
+    except ImportError:
+        from profile_edit import describe_edit_target as _describe
+    return _describe(profile, key)
+
+
+def validate_file_content(profile: ProfileData, key: str, *, content_hex: Optional[str] = None,
+                          records_hex: Optional[List[str]] = None):
+    try:
+        from .profile_edit import validate_file_content as _validate
+    except ImportError:
+        from profile_edit import validate_file_content as _validate
+    return _validate(profile, key, content_hex=content_hex, records_hex=records_hex)
+
+
+def summarize_patch_results(results: List[Dict[str, Any]]) -> Dict[str, Any]:
+    try:
+        from .profile_edit import summarize_patch_results as _summary
+    except ImportError:
+        from profile_edit import summarize_patch_results as _summary
+    return _summary(results)
+
+
 def save_profile_json(profile: ProfileData, path: str) -> str:
     """Write a re-importable JSON profile (secrets as digests only)."""
     target = Path(path)
@@ -203,4 +236,5 @@ def environment_status() -> Dict[str, Any]:
 __all__ = ['INTERFACES', 'INTERFACE_OPTIONS', 'SCAN_DEPTHS', 'BASELINE_KINDS', 'FORMATS', 'scan', 'load_file',
            'run_compare', 'make_report', 'export_report', 'list_devices', 'ts48_variant_choices',
            'environment_status', 'set_pysim_path', 'set_file_content', 'apply_patch', 'load_patch',
-           'save_profile_json']
+           'save_profile_json', 'is_editable', 'describe_edit_target', 'validate_file_content',
+           'summarize_patch_results']

@@ -87,3 +87,61 @@ def test_edit_batch_writes_out_dir(tmp_path):
         data = json.loads((out_dir / name).read_text())
         record = next(item for item in data['records'] if item.get('key') == 'ADF.USIM/6F3E')
         assert record['content_hex'] == 'ABCD'
+
+
+def test_edit_dry_run_skips_output(tmp_path):
+    source = _write(tmp_path / 'card.json', build_profile())
+    out = tmp_path / 'edited.json'
+    result = CliRunner().invoke(cli, [
+        'edit', '--input', str(source), '--key', 'ADF.USIM/6F3E', '--hex', 'BEEF',
+        '-o', str(out), '--dry-run',
+    ])
+    assert result.exit_code == 0, result.output
+    assert 'Dry run' in result.output
+    assert not out.exists()
+
+
+def test_edit_batch_recursive_and_dry_run(tmp_path):
+    profiles = tmp_path / 'in'
+    nested = profiles / 'nested'
+    nested.mkdir(parents=True)
+    _write(profiles / 'a.json', build_profile())
+    _write(nested / 'b.json', build_profile())
+    patch = tmp_path / 'edits.json'
+    patch.write_text(json.dumps({
+        'edits': [{'key': 'ADF.USIM/6F3E', 'content_hex': 'ABCD'}],
+    }))
+    out_dir = tmp_path / 'out'
+    dry = CliRunner().invoke(cli, [
+        'edit-batch', '--dir', str(profiles), '--patch', str(patch), '--out-dir', str(out_dir),
+        '--recursive', '--dry-run',
+    ])
+    assert dry.exit_code == 0, dry.output
+    assert '2 profile' in dry.output
+    assert not out_dir.exists() or not any(out_dir.rglob('*.json'))
+    result = CliRunner().invoke(cli, [
+        'edit-batch', '--dir', str(profiles), '--patch', str(patch), '--out-dir', str(out_dir),
+        '--recursive',
+    ])
+    assert result.exit_code == 0, result.output
+    assert (out_dir / 'a.json').exists()
+    assert (out_dir / 'nested' / 'b.json').exists()
+
+
+def test_edit_patch_reports_failed_keys(tmp_path):
+    source = _write(tmp_path / 'card.json', build_profile())
+    patch = tmp_path / 'edits.json'
+    patch.write_text(json.dumps({
+        'edits': [
+            {'key': 'ADF.USIM/6F3E', 'content_hex': 'BEEF'},
+            {'key': 'ADF.USIM/6F08', 'content_hex': '00' * 17},
+        ],
+    }))
+    out = tmp_path / 'edited.json'
+    result = CliRunner().invoke(cli, [
+        'edit', '--input', str(source), '--patch', str(patch), '-o', str(out),
+    ])
+    assert result.exit_code == 1
+    assert 'Failed keys' in result.output
+    assert 'ADF.USIM/6F08' in result.output
+    assert not out.exists()

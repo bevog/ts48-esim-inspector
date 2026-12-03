@@ -130,12 +130,19 @@ def test_file_edit_api_updates_content(server, tmp_path):
         'kind': 'simulated', 'upload': token, 'depth': 'catalog', 'include_euicc': False,
         'baseline': {'kind': 'none'}})
     wait_job(server)
+    status, data, _ = post(server, '/api/file/validate', {'key': 'ADF.USIM/6F3E', 'content_hex': 'ZZ'})
+    assert status == 200
+    assert json.loads(data)['ok'] is False
     status, data, _ = post(server, '/api/file/edit', {'key': 'ADF.USIM/6F3E', 'content_hex': 'BEEF'})
     assert status == 200, data
     payload = json.loads(data)
     assert payload['ok'] is True
     assert payload['profile']['edited'] is True
+    assert 'ADF.USIM/6F3E' in payload['edited_keys']
+    assert any(row['Path'] == 'ADF.USIM/6F3E' and row.get('Edited') for row in payload['profile']['files'])
     detail = json.loads(request(server, 'GET', '/api/file?key=ADF.USIM/6F3E')[1])
     assert detail['content_hex'] == 'BEEF'
+    assert detail['edit']['editable'] is True
+    assert detail['edited'] is True
     status, data, _ = post(server, '/api/file/edit', {'key': 'ADF.USIM/6F08', 'content_hex': '00' * 17})
     assert status == 400

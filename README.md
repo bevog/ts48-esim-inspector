@@ -93,12 +93,12 @@ python -m src.cli compare baseline.json card_scan.json -o diff.pptx
 python -m src.cli scan --reader --depth full -o card_scan.json
 python -m src.cli build-reference --package TS48_v7.0_SAIP2.3.zip
 python -m src.cli edit --input scan.json --key ADF.USIM/6F3E --hex FFFF -o edited.json
-python -m src.cli edit-batch --dir ./profiles --patch edits.json --out-dir ./out
+python -m src.cli edit-batch --dir ./profiles --patch edits.json --out-dir ./out --recursive
 python -m src.cli interfaces
 python -m src.cli readers
 ```
 
-Offline content editing (GUI Files tab or `edit` / `edit-batch`) changes JSON/memory only — never the card. Secrets cannot be edited.
+Offline content editing (GUI Files tab or `edit` / `edit-batch`) changes JSON/memory only — never the card. Secrets cannot be edited. Use `--dry-run` to validate patches without writing.
 
 Exit codes for `validate` / `compare`: **0** match · **1** differs · **2** incomplete evidence · **3** error.
 

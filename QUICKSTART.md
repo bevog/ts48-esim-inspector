@@ -126,12 +126,12 @@ python -m src.cli validate --reader --depth full -o report.xlsx -o report.md
 python -m src.cli validate --input profile.der --baseline file --baseline-file TS48_v7.0_SAIP2.3.zip -o diff.xlsx
 python -m src.cli scan --reader --depth full -o inventory.json
 python -m src.cli edit --input scan.json --key ADF.USIM/6F3E --hex FFFF -o edited.json
-python -m src.cli edit-batch --dir ./profiles --patch edits.json --out-dir ./out
+python -m src.cli edit-batch --dir ./profiles --patch edits.json --out-dir ./out --recursive
 python -m src.cli interfaces
 python -m src.cli readers
 ```
 
-Offline content editing (GUI Files tab or CLI above) changes memory/JSON only — it never writes to the card. Secrets cannot be edited.
+Offline content editing (GUI Files tab or CLI above) changes memory/JSON only — it never writes to the card. Secrets cannot be edited. Add `--dry-run` to validate without writing.
 
 Exit codes for `validate` / `compare`: **0** match · **1** differs · **2** incomplete evidence · **3** error.
 
