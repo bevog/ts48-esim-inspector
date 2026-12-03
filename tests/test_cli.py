@@ -76,3 +76,34 @@ def test_demo_against_ts48_summary_is_not_a_match():
     result = CliRunner().invoke(cli, ['demo', '--baseline', 'ts48', '--variant', 'summary'])
     assert result.exit_code in (1, 2), result.output
     assert FAKE_SECRET not in result.output
+
+
+def test_save_scan_round_trips_without_secrets(tmp_path):
+    source = _write(tmp_path / 'card.json', build_profile())
+    out = tmp_path / 'saved.json'
+    result = CliRunner().invoke(cli, ['save-scan', '-i', str(source), '-o', str(out)])
+    assert result.exit_code == 0, result.output
+    assert out.exists()
+    text = out.read_text()
+    assert FAKE_SECRET not in text
+    assert '"format": "esim-profile-inspector/1"' in text or '"format":"esim-profile-inspector/1"' in text.replace(' ', '')
+    again = CliRunner().invoke(cli, ['compare', str(out), str(out)])
+    assert again.exit_code == 0, again.output
+
+
+def test_batch_validate_writes_summary_and_uses_worst_exit(tmp_path):
+    good = _write(tmp_path / 'good.json', build_profile())
+    bad = _write(tmp_path / 'bad.json', build_profile(include_isim=False))
+    out_dir = tmp_path / 'reports'
+    result = CliRunner().invoke(cli, [
+        'batch-validate', str(tmp_path),
+        '--baseline', 'file', '--baseline-file', str(good),
+        '--out-dir', str(out_dir), '--format', 'md', '--format', 'json',
+    ])
+    assert result.exit_code == 1, result.output
+    summary = json.loads((out_dir / 'summary.json').read_text())
+    assert summary['total'] == 2
+    assert summary['match'] == 1
+    assert summary['differs'] == 1
+    assert (out_dir / 'summary.md').exists()
+    assert FAKE_SECRET not in result.output + (out_dir / 'summary.md').read_text()

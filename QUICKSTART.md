@@ -14,6 +14,13 @@ Portable Windows package: unzip `TS48-eSIM-Inspector-2.0.0-win64.zip`, run **Che
 
 3. **No hardware?** Click **Try sample profile** (or run `python -m src.cli demo`) to load the bundled sample and walk the comparison UI. For a known MATCH, use `python -m src.cli demo --baseline self`.
 
+   Save a reusable baseline any time with **Save scan JSON**, or:
+
+   ```cmd
+   python -m src.cli save-scan -i card.json -o golden.json
+   python -m src.cli batch-validate dumps\ --baseline file --baseline-file golden.json --out-dir reports
+   ```
+
 4. **1 Source**: choose **Read a card**, the interface (for example **USB smart card reader (PC/SC)**) and the reader. Pick **Full discovery** for a complete comparison. Enter the PIN only if files are PIN-protected; each wrong PIN uses an attempt.
 
    Or choose **Open a file** / **Simulated card** with your own dump, saved scan or package.

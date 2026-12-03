@@ -141,6 +141,7 @@ async function init() {
   }
   $('#cancel').addEventListener('click', () => api('/api/cancel', {}));
   $('#recompare').addEventListener('click', recompare);
+  $('#save-scan').addEventListener('click', saveScan);
   $('#compare-filter').addEventListener('input', renderCompare);
   $('#only-diff').addEventListener('change', () => {
     state.onlyDiffTouched = true;
@@ -340,6 +341,20 @@ async function exportReport(format) {
   }
 }
 
+async function saveScan() {
+  showError('');
+  try {
+    const data = await api('/api/save-scan', {});
+    const link = el('a', { href: data.url, download: data.name });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    toast('Scan saved');
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
 function startPolling() {
   setBusy(true);
   clearInterval(state.polling);
@@ -389,6 +404,7 @@ async function refreshAll() {
   const hasProfile = state.profile && state.profile.source;
   $$('#exports button').forEach((button) => { button.disabled = !hasProfile; });
   $('#recompare').disabled = !hasProfile;
+  if ($('#save-scan')) $('#save-scan').disabled = !hasProfile;
 }
 
 // ---------------------------------------------------------------- rendering

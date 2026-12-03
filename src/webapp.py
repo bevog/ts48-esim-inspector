@@ -275,6 +275,16 @@ class Handler(BaseHTTPRequestHandler):
                 token = uuid.uuid4().hex
                 STATE.downloads[token] = written[0]
                 return self._json({'url': f'/api/download/{token}', 'name': written[0].name})
+            if route == '/api/save-scan':
+                if STATE.profile is None:
+                    return self._error('Nothing to save yet')
+                stamp = time.strftime('%Y%m%d-%H%M%S')
+                folder = STATE.workdir / uuid.uuid4().hex
+                folder.mkdir(parents=True)
+                written = svc.save_scan(STATE.profile, str(folder / f'esim-scan-{stamp}.json'))
+                token = uuid.uuid4().hex
+                STATE.downloads[token] = written
+                return self._json({'url': f'/api/download/{token}', 'name': written.name})
             if route == '/api/pysim':
                 svc.set_pysim_path(data.get('path') or None)
                 return self._json(svc.environment_status())
