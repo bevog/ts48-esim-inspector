@@ -153,7 +153,9 @@ async function init() {
     state.onlyDiffTouched = true;
   }
   $('#files-filter').addEventListener('input', renderFiles);
+  $('#files-filter-clear').addEventListener('click', () => { $('#files-filter').value = ''; renderFiles(); });
   $('#show-missing').addEventListener('change', renderFiles);
+  $('#editable-only').addEventListener('change', renderFiles);
   $('#drawer-close').addEventListener('click', () => { $('#drawer').hidden = true; });
   $('#drawer').addEventListener('click', (event) => { if (event.target.id === 'drawer') $('#drawer').hidden = true; });
   document.addEventListener('keydown', onKey);
@@ -443,8 +445,11 @@ function renderResult() {
       actions);
   } else if (!result) {
     banner.classList.add('inventory');
+    const editedNote = profile.edited
+      ? ` Offline edits pending (${(profile.edited_keys || []).length}).`
+      : '';
     banner.append(el('div', { class: 'banner-title' }, 'Inventory only'),
-      el('div', { class: 'banner-text' }, `${profile.source} — no comparison was run.`));
+      el('div', { class: 'banner-text' }, `${profile.source} — no comparison was run.${editedNote}`));
   } else {
     maybeAutoOnlyDiff(result);
     banner.classList.add(VERDICT_CLASS[result.verdict]);
@@ -507,12 +512,33 @@ function renderFiles() {
   const body = $('#files-table tbody');
   body.replaceChildren();
   const files = (state.profile && state.profile.files) || [];
-  const text = $('#files-filter').value.toLowerCase();
+  const text = $('#files-filter').value.trim().toLowerCase();
   const showMissing = $('#show-missing').checked;
-  const rows = files.filter((row) => (showMissing || row.Status !== 'missing') && (!text || `${row.Path} ${row.Name}`.toLowerCase().includes(text)));
+  const editableOnly = $('#editable-only').checked;
+  const rows = files.filter((row) => {
+    if (!showMissing && row.Status === 'missing') return false;
+    if (editableOnly && !row.Editable) return false;
+    if (!text) return true;
+    const haystack = `${row.Path} ${row.Name} ${row.File_ID || ''} ${row.Application || ''} ${row.Structure || ''}`.toLowerCase();
+    return haystack.includes(text);
+  });
   $('#files-empty').hidden = rows.length > 0;
+  $('#files-count').textContent = files.length ? `Showing ${rows.length} of ${files.length}` : '';
+  const banner = $('#files-edit-banner');
+  const editedKeys = (state.profile && state.profile.edited_keys) || [];
+  if (state.profile && state.profile.edited) {
+    const sample = editedKeys.slice(0, 4).join(', ') + (editedKeys.length > 4 ? '…' : '');
+    banner.hidden = false;
+    banner.textContent = `Offline edits pending (${editedKeys.length} file${editedKeys.length === 1 ? '' : 's'}${sample ? ': ' + sample : ''}). In memory only — export JSON. Not written to the card.`;
+  } else {
+    banner.hidden = true;
+    banner.textContent = '';
+  }
   for (const row of rows) {
-    body.append(el('tr', { onclick: () => openFile(row.Path) },
+    const classes = [];
+    if (row.Edited) classes.push('row-edited');
+    if (row.Content === '[REDACTED]') classes.push('row-secret');
+    body.append(el('tr', { class: classes.join(' '), onclick: () => openFile(row.Path) },
       el('td', { class: 'path' }, row.Path), el('td', {}, row.Name), el('td', {}, row.Structure), el('td', {}, row.Size),
       el('td', { class: `status-${row.Status}` }, row.Status), el('td', { class: 'mono' }, row.SW),
       el('td', { class: 'mono' + (row.Content === '[REDACTED]' ? ' redacted' : '') }, row.Content)));
@@ -603,63 +629,89 @@ function openDiff(row) {
   $('#drawer').hidden = false;
 }
 
+function editPayload(key, area, mode) {
+  const payload = { key };
+  if (mode === 'records') {
+    payload.records_hex = area.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  } else {
+    payload.content_hex = area.value.trim();
+  }
+  return payload;
+}
+
+async function refreshEditStatus(statusEl, key, area, mode) {
+  try {
+    const result = await api('/api/file/validate', editPayload(key, area, mode));
+    statusEl.className = 'edit-status ' + (result.ok ? 'ok' : 'bad');
+    statusEl.textContent = (result.ok ? 'OK — ' : 'Invalid — ') + result.message;
+  } catch (error) {
+    statusEl.className = 'edit-status bad';
+    statusEl.textContent = 'Invalid — ' + error.message;
+  }
+}
+
 async function openFile(key) {
   try {
     const record = await api(`/api/file?key=${encodeURIComponent(key)}`);
+    const edit = record.edit || {};
     $('#drawer-title').textContent = `${record.name || key} — ${key}`;
     const body = $('#drawer-body');
     const hex = record.content_hex && record.content_hex !== '[REDACTED]'
       ? record.content_hex
       : (Array.isArray(record.records_hex) ? record.records_hex.join('') : '');
-    const secret = record.content_hex === '[REDACTED]' || record.sensitive;
-    const isDir = ['df', 'adf', 'mf'].includes(String(record.structure || '').toLowerCase())
-      || ['DF', 'ADF', 'MF'].includes(String(record.type || ''));
     body.replaceChildren(
       drawerActions(key, hex),
       kv([['File ID', record.file_id], ['Application', record.application], ['Structure', record.structure],
         ['Size', record.length], ['Record size', record.record_size], ['Records', record.num_records], ['Access', record.access_type],
-        ['Channel', record.channel], ['Status', record.read_status], ['Status word', record.sw], ['AID', record.aid], ['Note', record.content_note || record.notes]]));
-    if (secret) {
-      body.append(el('p', { class: 'redacted' }, 'Secret file: content is never shown.'));
-    } else if (record.records_hex && Array.isArray(record.records_hex)) {
+        ['Channel', record.channel], ['Status', record.read_status], ['Status word', record.sw], ['AID', record.aid],
+        ['Edited offline', record.edited ? 'yes' : ''], ['Note', record.content_note || record.notes]]));
+    if (edit.editable === false) {
+      body.append(el('p', { class: edit.mode === 'secret' ? 'redacted' : 'small' }, edit.reason || 'Not editable.'));
+    }
+    if (edit.mode !== 'secret' && record.records_hex && Array.isArray(record.records_hex)) {
       body.append(el('h3', {}, 'Records'), hexView(record.records_hex.join(''), [], record.record_size || (record.records_hex[0] || '').length / 2));
-    } else if (record.content_hex) {
+    } else if (edit.mode !== 'secret' && record.content_hex) {
       body.append(el('h3', {}, 'Content'), hexView(record.content_hex, [], 0));
     }
     if (record.fcp_hex && record.fcp_hex !== '[REDACTED]') body.append(el('h3', {}, 'FCP'), el('div', { class: 'hex' }, record.fcp_hex.match(/../g).join(' ')));
-    if (!secret && !isDir) {
+    if (edit.editable) {
+      const mode = edit.mode === 'records' ? 'records' : 'transparent';
       body.append(el('h3', {}, 'Edit content (offline — not written to the card)'));
-      const isRecord = String(record.structure || '').toLowerCase() === 'linear_fixed'
-        || String(record.structure || '').toLowerCase() === 'cyclic'
-        || record.access_type === 'RECORD';
+      body.append(el('p', { class: 'small' }, edit.reason || ''));
       const area = el('textarea', {
         rows: '6',
         style: 'width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12px;',
-        placeholder: isRecord ? 'One hex record per line' : 'Hex content',
+        placeholder: mode === 'records' ? 'One hex record per line' : 'Hex content',
       });
-      area.value = isRecord
+      area.value = mode === 'records'
         ? (record.records_hex || []).join('\n')
         : (record.content_hex || '');
+      const statusEl = el('div', { class: 'edit-status' }, '');
       const apply = el('button', { type: 'button' }, 'Apply edit');
+      let validateTimer = null;
+      const scheduleValidate = () => {
+        clearTimeout(validateTimer);
+        validateTimer = setTimeout(() => refreshEditStatus(statusEl, key, area, mode), 200);
+      };
+      area.addEventListener('input', scheduleValidate);
       apply.addEventListener('click', async () => {
         try {
-          const payload = { key };
-          if (isRecord) {
-            payload.records_hex = area.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-          } else {
-            payload.content_hex = area.value.trim();
-          }
-          const result = await api('/api/file/edit', payload);
+          const result = await api('/api/file/edit', editPayload(key, area, mode));
           state.profile = result.profile;
           state.result = null;
-          renderAll();
+          renderResult();
+          renderFiles();
+          renderEuicc();
           showError('');
           await openFile(key);
         } catch (error) {
+          statusEl.className = 'edit-status bad';
+          statusEl.textContent = 'Invalid — ' + error.message;
           showError(error.message);
         }
       });
-      body.append(area, el('p', { class: 'small' }, 'Save with Export → JSON. Edits stay in memory until then.'), apply);
+      body.append(area, statusEl, el('p', { class: 'small' }, 'Export → JSON / Save scan to keep changes. Edits stay in memory until then. Use Compare again after editing.'), apply);
+      scheduleValidate();
     }
     $('#drawer').hidden = false;
   } catch (error) {

@@ -53,10 +53,108 @@ def normalize_hex(value: str, *, label: str = 'hex') -> str:
     return cleaned
 
 
-def _mark_edited(profile: ProfileData) -> None:
+def _mark_edited(profile: ProfileData, key: Optional[str] = None) -> None:
     profile.edited = True  # type: ignore[attr-defined]
+    keys = getattr(profile, 'edited_keys', None)
+    if not isinstance(keys, set):
+        keys = set()
+        profile.edited_keys = keys  # type: ignore[attr-defined]
+    if key:
+        keys.add(key)
     if EDIT_NOTE not in profile.warnings:
         profile.warnings.append(EDIT_NOTE)
+
+
+def _is_directory(record: Dict[str, Any]) -> bool:
+    structure = (record.get('structure') or '').lower()
+    return structure in ('df', 'adf', 'mf') or record.get('type') in ('DF', 'ADF', 'MF')
+
+
+def _is_record_file(record: Dict[str, Any]) -> bool:
+    structure = (record.get('structure') or '').lower()
+    return structure in ('linear_fixed', 'cyclic') or record.get('access_type') == 'RECORD'
+
+
+def is_editable(profile: ProfileData, key: str) -> bool:
+    """True when ``set_file_content`` would accept a valid payload for this key."""
+    record = profile.files.get(key)
+    if record is None:
+        return False
+    if record.get('sensitive') or is_sensitive_key(key):
+        return False
+    if _is_directory(record):
+        return False
+    if (record.get('structure') or '').lower() == 'ber_tlv' and not record.get('content_hex') and not record.get('records_hex'):
+        return False
+    return True
+
+
+def describe_edit_target(profile: ProfileData, key: str) -> Dict[str, Any]:
+    """UI/CLI hints for the selected file."""
+    record = profile.files.get(key)
+    if record is None:
+        return {'key': key, 'editable': False, 'reason': 'File not found.'}
+    if record.get('sensitive') or is_sensitive_key(key):
+        return {'key': key, 'editable': False, 'reason': 'Secret file — content cannot be edited.', 'mode': 'secret'}
+    if _is_directory(record):
+        return {'key': key, 'editable': False, 'reason': 'Directories cannot be edited.', 'mode': 'directory'}
+    if _is_record_file(record):
+        return {
+            'key': key,
+            'editable': True,
+            'mode': 'records',
+            'name': record.get('name') or '',
+            'record_size': int(record.get('record_size') or 0),
+            'num_records': int(record.get('num_records') or len(record.get('records_hex') or [])),
+            'reason': 'Edit one hex record per line.',
+        }
+    if (record.get('structure') or '').lower() == 'ber_tlv' and not record.get('content_hex'):
+        return {'key': key, 'editable': False, 'reason': 'BER-TLV has no editable content in v1.', 'mode': 'ber_tlv'}
+    return {
+        'key': key,
+        'editable': True,
+        'mode': 'transparent',
+        'name': record.get('name') or '',
+        'length': int(record.get('length') or 0),
+        'reason': 'Edit as a single hex string.',
+    }
+
+
+def validate_file_content(profile: ProfileData, key: str, *,
+                          content_hex: Optional[str] = None,
+                          records_hex: Optional[Sequence[str]] = None) -> tuple:
+    """Validate an edit without mutating the profile. Returns ``(ok, message)``."""
+    try:
+        record = profile.files.get(key)
+        if record is None:
+            raise ProfileEditError(f'File not found: {key}')
+        # Dry-run on a shallow copy of the file record only.
+        probe = dict(record)
+        temp = ProfileData()
+        temp.files[key] = probe
+        temp.file_records.append(probe)
+        set_file_content(temp, key, content_hex=content_hex, records_hex=records_hex)
+        if _is_record_file(probe):
+            message = (f"{probe.get('num_records')} record(s) × "
+                       f"{probe.get('record_size')} bytes "
+                       f"({probe.get('length')} bytes total)")
+        else:
+            message = f"{probe.get('length')} bytes"
+        return True, message
+    except ProfileEditError as exc:
+        return False, str(exc)
+
+
+def summarize_patch_results(results: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    failed = [item for item in results if not item.get('ok')]
+    ok_items = [item for item in results if item.get('ok')]
+    return {
+        'ok': len(ok_items),
+        'failed': len(failed),
+        'ok_keys': [item.get('key') for item in ok_items],
+        'failed_keys': [item.get('key') for item in failed],
+        'errors': [{ 'key': item.get('key'), 'error': item.get('error') } for item in failed],
+    }
 
 
 def set_file_content(profile: ProfileData, key: str, *,
@@ -71,16 +169,15 @@ def set_file_content(profile: ProfileData, key: str, *,
     if record.get('sensitive') or is_sensitive_key(key):
         raise ProfileEditError(f'Sensitive/secret file cannot be edited: {key}')
 
-    structure = (record.get('structure') or '').lower()
-    if structure in ('df', 'adf', 'mf') or record.get('type') in ('DF', 'ADF', 'MF'):
+    if _is_directory(record):
         raise ProfileEditError(f'Cannot edit directory content: {key}')
 
     if content_hex is None and records_hex is None:
         raise ProfileEditError('Provide content_hex or records_hex.')
 
-    if structure in ('linear_fixed', 'cyclic') or record.get('access_type') == 'RECORD':
+    if _is_record_file(record):
         _set_records(record, content_hex=content_hex, records_hex=records_hex)
-    elif structure in ('ber_tlv',) and not record.get('content_hex') and not record.get('records_hex'):
+    elif (record.get('structure') or '').lower() == 'ber_tlv' and not record.get('content_hex') and not record.get('records_hex'):
         raise ProfileEditError(f'BER-TLV file has no editable content in v1: {key}')
     else:
         if records_hex is not None and content_hex is None:
@@ -95,7 +192,7 @@ def set_file_content(profile: ProfileData, key: str, *,
 
     record['read_status'] = 'ok'
     record.pop('sw', None)
-    _mark_edited(profile)
+    _mark_edited(profile, key)
 
 
 def _set_records(record: Dict[str, Any], *, content_hex: Optional[str],
@@ -166,4 +263,5 @@ def load_patch(path: Union[str, Path]) -> Dict[str, Any]:
 
 
 __all__ = ['ProfileEditError', 'EditResult', 'normalize_hex', 'set_file_content',
-           'apply_patch', 'load_patch', 'EDIT_NOTE']
+           'apply_patch', 'load_patch', 'EDIT_NOTE', 'is_editable', 'describe_edit_target',
+           'validate_file_content', 'summarize_patch_results']

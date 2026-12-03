@@ -1535,8 +1535,8 @@ You can change the **hex or record content** of existing non-secret files in a l
 
 1. Load a card scan, dump, or package.
 2. Open the **Files** tab (or open a file in the browser drawer).
-3. Filter to find the file among thousands of rows.
-4. Edit hex (transparent) or one record per line (linear/cyclic).
+3. Use **Filter**, **Editable only**, and the match count to navigate large inventories; edited rows are highlighted and a banner lists pending offline edits.
+4. Edit hex (transparent) or one record per line (linear/cyclic). Live validation shows OK / Invalid before you apply.
 5. **Apply edit**, then **Save JSON** / Export JSON.
 6. Use **Compare again** if you need a new verdict.
 
@@ -1547,7 +1547,9 @@ Secret files stay redacted and cannot be edited. Directories cannot be edited. S
 ```cmd
 python -m src.cli edit --input scan.json --key ADF.USIM/6F3E --hex FFFF -o edited.json
 python -m src.cli edit --input scan.json --patch edits.json -o edited.json
+python -m src.cli edit --input scan.json --patch edits.json -o edited.json --dry-run
 python -m src.cli edit-batch --dir ./profiles --glob "*.json" --patch edits.json --out-dir ./out
+python -m src.cli edit-batch --dir ./profiles --recursive --patch edits.json --out-dir ./out --dry-run
 ```
 
 Patch format:
@@ -1562,7 +1564,7 @@ Patch format:
 }
 ```
 
-`edit-batch` never overwrites inputs; it writes only under `--out-dir`. Design details: [spec](superpowers/specs/2026-11-30-profile-content-editor-design.md).
+`edit-batch` never overwrites inputs; it writes only under `--out-dir` (preserving relative paths with `--recursive`). `--dry-run` validates without writing. Failed keys are listed in the summary. Design details: [spec](superpowers/specs/2026-11-30-profile-content-editor-design.md).
 
 ---
 
