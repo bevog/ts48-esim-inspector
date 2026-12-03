@@ -64,10 +64,13 @@ def saved_scan(tmp_path):
 def test_static_page_and_meta(server):
     status, data, headers = request(server, 'GET', '/')
     assert status == 200 and b'TS.48 eSIM Profile Inspector' in data
+    assert b'Try sample profile' in data
     assert 'default-src' in headers['Content-Security-Policy']
     meta = json.loads(request(server, 'GET', '/api/meta')[1])
     assert set(meta['interfaces']) == {'pcsc', 'at', 'spi', 'i2c', 'i3c', 'simulated'}
     assert set(meta['formats']) == {'md', 'json', 'xlsx', 'csv', 'docx', 'pptx'}
+    assert meta['demo_available'] is True
+    assert meta['environment']['demo_scan'] is True
 
 
 def test_foreign_host_is_refused(server):
@@ -120,3 +123,16 @@ def test_compare_again_against_summary_is_not_a_match(server):
     status, data, _ = post(server, '/api/compare', {'baseline': {'kind': 'ts48', 'variant': 'summary'}})
     assert status == 200
     assert json.loads(data)['verdict'] != 'MATCH'
+
+
+def test_demo_endpoint_loads_bundled_sample(server):
+    status, data, _ = post(server, '/api/demo', {'baseline': {'kind': 'ts48', 'variant': 'summary'}})
+    assert status == 200, data
+    job = wait_job(server)
+    assert job['state'] == 'done', job
+    profile = json.loads(request(server, 'GET', '/api/profile')[1])
+    assert profile.get('source')
+    assert FAKE_SECRET not in json.dumps(profile) + json.dumps(job)
+    result = json.loads(request(server, 'GET', '/api/result')[1])
+    assert result['verdict'] != 'MATCH'
+    assert result['rows']

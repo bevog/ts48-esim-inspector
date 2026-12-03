@@ -242,6 +242,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self._error('File not found')
                 _run_job('load', _load_job, path, data.get('baseline'))
                 return self._json({'started': True})
+            if route == '/api/demo':
+                if STATE.job.get('state') == 'running':
+                    return self._error('A job is already running', 409)
+                path = svc.demo_scan_path()
+                if not path.is_file():
+                    return self._error('Bundled sample profile is missing', 404)
+                baseline = data.get('baseline') or {'kind': 'ts48', 'variant': 'auto'}
+                _run_job('demo', _load_job, str(path), baseline)
+                return self._json({'started': True, 'source': path.name})
             if route == '/api/compare':
                 if STATE.profile is None:
                     return self._error('Read a card or load a file first')
@@ -276,6 +285,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(str(exc), 400)
 
     def _meta(self) -> Dict[str, Any]:
+        env = svc.environment_status()
         return {
             'interfaces': svc.INTERFACES,
             'interface_options': svc.INTERFACE_OPTIONS,
@@ -284,7 +294,12 @@ class Handler(BaseHTTPRequestHandler):
             'ts48_variants': svc.ts48_variant_choices(),
             'formats': svc.FORMATS,
             'marks': MARKS,
-            'environment': svc.environment_status(),
+            'environment': env,
+            'demo_available': bool(env.get('demo_scan')),
+            'shortcuts': {
+                '/': 'Focus the search filter on the active tab',
+                'Escape': 'Close the file detail drawer',
+            },
         }
 
     def _static(self, route: str):

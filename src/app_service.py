@@ -3,6 +3,7 @@ Shared operations behind the desktop GUI, the browser GUI and the command line:
 scan a card, load a file, compare with a baseline, build and export a report.
 """
 
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 try:
@@ -23,6 +24,9 @@ except ImportError:
     from reference_loader import load_reference
     from saip import pysim_status, set_pysim_path
     from transports import INTERFACES, list_devices
+
+_ROOT = Path(__file__).resolve().parent.parent
+DEMO_SCAN_RELATIVE = Path('reference_data') / 'demo_scan.json'
 
 # Settings each interface asks for. ``choices`` of None means a free text field.
 INTERFACE_OPTIONS: Dict[str, List[Dict[str, Any]]] = {
@@ -109,6 +113,18 @@ def load_file(path: str) -> ProfileData:
     return detect_format_and_read(path)
 
 
+def demo_scan_path() -> Path:
+    """Bundled sample profile for one-click try-without-hardware walks."""
+    return _ROOT / DEMO_SCAN_RELATIVE
+
+
+def load_demo() -> ProfileData:
+    path = demo_scan_path()
+    if not path.is_file():
+        raise FileNotFoundError(f'Bundled sample profile is missing: {path}')
+    return load_file(str(path))
+
+
 def run_compare(profile: ProfileData, kind: str = 'ts48', variant: str = 'auto',
                 path: Optional[str] = None, member: Optional[str] = None) -> Optional[DiffResult]:
     if kind == 'none':
@@ -161,9 +177,42 @@ def environment_status() -> Dict[str, Any]:
     except Exception:
         ftdi = 'pyftdi not installed (optional, for FTDI SPI/I2C bridges)'
     return {'pcsc': pcsc, 'at': at, 'ftdi': ftdi, 'pysim': pysim_status(),
-            'ts48_variants': list(baselines.list_variant_files())}
+            'ts48_variants': list(baselines.list_variant_files()),
+            'demo_scan': demo_scan_path().is_file()}
+
+
+def check_setup() -> Dict[str, Any]:
+    """Human-oriented readiness report for Check Setup launchers and the CLI."""
+    env = environment_status()
+    readers: List[str] = []
+    reader_note = ''
+    try:
+        readers = list_devices('pcsc')
+    except Exception as exc:
+        reader_note = str(exc)
+    tips: List[str] = []
+    if 'not installed' in env['pcsc']:
+        tips.append('Install pyscard (pip install pyscard) and a PC/SC service to read USB smart cards.')
+    elif not readers:
+        tips.append('No PC/SC reader found. Connect a reader, then run check-setup again (Windows: Smart Card service must be running).')
+    if 'not installed' in env['at']:
+        tips.append('Install pyserial (pip install pyserial) to talk to cellular modems over AT.')
+    if not env['pysim'].startswith('pySim available'):
+        tips.append('Optional: install a pySim checkout and set PYSIM_PATH to decode SAIP packages.')
+    if not env['ts48_variants']:
+        tips.append('Per-variant TS.48 baselines are not installed. Use the official SAIP zip as baseline, or run build-reference.')
+    if env.get('demo_scan'):
+        tips.append('No hardware? Run: python -m src.cli demo   or click Try sample profile in the GUI.')
+    return {
+        'environment': env,
+        'pcsc_readers': readers,
+        'reader_note': reader_note,
+        'tips': tips,
+        'ok_for_demo': bool(env.get('demo_scan')),
+        'ok_for_pcsc': 'available' in env['pcsc'] and bool(readers),
+    }
 
 
 __all__ = ['INTERFACES', 'INTERFACE_OPTIONS', 'SCAN_DEPTHS', 'BASELINE_KINDS', 'FORMATS', 'scan', 'load_file',
-           'run_compare', 'make_report', 'export_report', 'list_devices', 'ts48_variant_choices',
-           'environment_status', 'set_pysim_path']
+           'load_demo', 'demo_scan_path', 'run_compare', 'make_report', 'export_report', 'list_devices',
+           'ts48_variant_choices', 'environment_status', 'check_setup', 'set_pysim_path']

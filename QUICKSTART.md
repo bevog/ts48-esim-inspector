@@ -8,17 +8,21 @@ Portable Windows package: unzip `TS48-eSIM-Inspector-2.0.0-win64.zip`, run **Che
    pip install -r requirements.txt
    ```
 
-2. Start the app: double-click `start.bat` (desktop) or `start_web.bat` (browser, http://127.0.0.1:48148/).
+   Check readiness any time with `python -m src.cli check-setup`.
 
-3. **1 Source**: choose **Read a card**, the interface (for example **USB smart card reader (PC/SC)**) and the reader. Pick **Full discovery** for a complete comparison. Enter the PIN only if files are PIN-protected; each wrong PIN uses an attempt.
+2. Start the app: `start.bat` / `./start.sh` (desktop) or `start_web.bat` / `./start_web.sh` (browser, http://127.0.0.1:48148/).
 
-   No hardware? Choose **Simulated card** and pick a dump, saved scan or package, or choose **Open a file**.
+3. **No hardware?** Click **Try sample profile** (or run `python -m src.cli demo`) to load the bundled sample and walk the comparison UI. For a known MATCH, use `python -m src.cli demo --baseline self`.
 
-4. **2 Compare with**: **TS.48 v7 Generic Test Profile** (variant **Auto**), or **Another package, dump or saved scan**, for example the official `TS48_v7.0_SAIP2.3` zip.
+4. **1 Source**: choose **Read a card**, the interface (for example **USB smart card reader (PC/SC)**) and the reader. Pick **Full discovery** for a complete comparison. Enter the PIN only if files are PIN-protected; each wrong PIN uses an attempt.
 
-5. Click **Read card and compare**. Read the verdict, then use the **Comparison** tab: filter by mark or tick **Differences only**, and select a row to see the differing bytes.
+   Or choose **Open a file** / **Simulated card** with your own dump, saved scan or package.
 
-6. **3 Export**: Markdown, JSON, Excel, CSV, Word or PowerPoint.
+5. **2 Compare with**: **TS.48 v7 Generic Test Profile** (variant **Auto**), or **Another package, dump or saved scan**, for example the official `TS48_v7.0_SAIP2.3` zip.
+
+6. Click **Read card and compare**. Read the verdict, then use the **Comparison** tab: filter by mark or tick **Differences only**, and select a row to see the differing bytes (Copy path / Copy hex in the browser drawer).
+
+7. **3 Export**: Markdown, JSON, Excel, CSV, Word or PowerPoint.
 
 Marks: `=` same · `≠` differs · `−` missing · `+` extra · `·` outside a partial baseline · `?` not scanned · `🔒` not readable · `■` secret (match / mismatch / not provided).
 
