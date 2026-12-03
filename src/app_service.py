@@ -154,10 +154,11 @@ def run_compare(profile: ProfileData, kind: str = 'ts48', variant: str = 'auto',
     return result
 
 
-def make_report(profile: ProfileData, diff: Optional[DiffResult], title: str = '') -> Report:
+def make_report(profile: ProfileData, diff: Optional[DiffResult], title: str = '',
+                differences_only: bool = False) -> Report:
     if not title:
         title = 'eSIM profile comparison' if diff else 'eSIM profile inventory'
-    return Report(diff=diff, profile=profile, title=title)
+    return Report(diff=diff, profile=profile, title=title, differences_only=bool(differences_only and diff))
 
 
 def export_report(report: Report, path: str, fmt: Optional[str] = None):
@@ -221,6 +222,7 @@ def _worst_verdict(verdicts: List[str]) -> Optional[str]:
 def batch_validate(paths: Sequence[Path], *, baseline_kind: str = 'ts48', variant: str = 'auto',
                    baseline_path: Optional[str] = None, member: Optional[str] = None,
                    out_dir: str, formats: Optional[Sequence[str]] = None,
+                   differences_only: bool = False,
                    progress: Optional[Callable[[str], None]] = None) -> Dict[str, Any]:
     """Validate many profiles against one baseline; write per-item reports and a summary."""
     out = Path(out_dir)
@@ -258,7 +260,8 @@ def batch_validate(paths: Sequence[Path], *, baseline_kind: str = 'ts48', varian
             entry['difference_count'] = len(diff.differences())
             entry['baseline'] = diff.baseline_label
             entry['reasons'] = list(diff.reasons)
-            report = make_report(profile, diff, title=f'Batch item {index}: {path.name}')
+            report = make_report(profile, diff, title=f'Batch item {index}: {path.name}',
+                                differences_only=differences_only)
             for fmt in fmts:
                 written = export_report(report, str(out / f'{index:03d}_{stem}.{fmt}'), fmt)
                 entry['reports'].extend(str(item) for item in written)

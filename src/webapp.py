@@ -267,7 +267,8 @@ class Handler(BaseHTTPRequestHandler):
                 base = 'esim-comparison' if STATE.diff else 'esim-inventory'
                 folder = STATE.workdir / uuid.uuid4().hex
                 (folder / 'out').mkdir(parents=True)
-                report = svc.make_report(STATE.profile, STATE.diff)
+                report = svc.make_report(STATE.profile, STATE.diff,
+                                         differences_only=bool(data.get('differences_only')))
                 written = svc.export_report(report, str(folder / 'out' / f'{base}-{stamp}.{fmt}'), fmt)
                 if len(written) > 1:
                     archive = shutil.make_archive(str(folder / f'{base}-{stamp}-csv'), 'zip', folder / 'out')

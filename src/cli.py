@@ -123,8 +123,8 @@ def _print_result(diff, limit=40):
     click.echo('=' * 72)
 
 
-def _export(profile, diff, outputs):
-    report = svc.make_report(profile, diff)
+def _export(profile, diff, outputs, differences_only=False):
+    report = svc.make_report(profile, diff, differences_only=differences_only)
     for output in outputs:
         try:
             for path in svc.export_report(report, output):
@@ -144,9 +144,11 @@ def _export(profile, diff, outputs):
 @click.option('--member', help='Package inside a zip baseline to use instead of the best fit')
 @click.option('--output', '-o', 'outputs', multiple=True,
               help='Report file, repeatable. Format from the suffix: .md .json .xlsx .csv .docx .pptx')
+@click.option('--differences-only', is_flag=True,
+              help='Export comparison tables with ≠ / − / + (and secret mismatches) only')
 @click.option('--no-summary', is_flag=True, help='Do not print the result')
 def validate(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path,
-             baseline, variant, baseline_file, member, outputs, no_summary):
+             baseline, variant, baseline_file, member, outputs, differences_only, no_summary):
     """Read a profile and compare it with TS.48 v7 or another baseline.
 
     Exit code: 0 match, 1 differs, 2 incomplete evidence, 3 error.
@@ -158,7 +160,7 @@ def validate(input_path, reader, reader_name, interface, opts, pin, depth, no_eu
         diff = svc.run_compare(profile, baseline, variant=variant, path=baseline_file, member=member)
         if not no_summary:
             _print_result(diff)
-        _export(profile, diff, outputs)
+        _export(profile, diff, outputs, differences_only=differences_only)
         sys.exit(EXIT_CODES[diff.verdict])
     except click.UsageError:
         raise
@@ -171,8 +173,10 @@ def validate(input_path, reader, reader_name, interface, opts, pin, depth, no_eu
 @click.argument('baseline_path')
 @click.argument('profile_path')
 @click.option('--output', '-o', 'outputs', multiple=True, help='Report file, repeatable (.md .json .xlsx .csv .docx .pptx)')
+@click.option('--differences-only', is_flag=True,
+              help='Export comparison tables with ≠ / − / + (and secret mismatches) only')
 @click.option('--pysim-path', help='Folder that contains pySim (for SAIP package decoding)')
-def compare(baseline_path, profile_path, outputs, pysim_path):
+def compare(baseline_path, profile_path, outputs, differences_only, pysim_path):
     """Compare two files directly: BASELINE_PATH is the expected side, PROFILE_PATH the checked side."""
     if pysim_path:
         svc.set_pysim_path(pysim_path)
@@ -181,7 +185,7 @@ def compare(baseline_path, profile_path, outputs, pysim_path):
         click.echo(f'  ! {error}', err=True)
     diff = svc.run_compare(profile, 'file', path=baseline_path)
     _print_result(diff)
-    _export(profile, diff, outputs)
+    _export(profile, diff, outputs, differences_only=differences_only)
     sys.exit(EXIT_CODES[diff.verdict])
 
 
@@ -225,8 +229,11 @@ def save_scan_cmd(input_path, reader, reader_name, interface, opts, pin, depth, 
               help='Folder for per-item reports plus summary.md and summary.json')
 @click.option('--format', 'formats', multiple=True, default=('md', 'json'), show_default=True,
               help='Report format, repeatable (md json xlsx csv docx pptx)')
+@click.option('--differences-only', is_flag=True,
+              help='Per-item reports keep only ≠ / − / + rows (summary still lists every file)')
 @click.option('--pysim-path', help='Folder that contains pySim (for SAIP package decoding)')
-def batch_validate_cmd(inputs, baseline, variant, baseline_file, member, out_dir, formats, pysim_path):
+def batch_validate_cmd(inputs, baseline, variant, baseline_file, member, out_dir, formats,
+                       differences_only, pysim_path):
     """Validate many dumps/packages against one baseline and write a batch summary.
 
     INPUTS may be files, directories of dumps/packages, or globs.
@@ -248,6 +255,7 @@ def batch_validate_cmd(inputs, baseline, variant, baseline_file, member, out_dir
             member=member,
             out_dir=out_dir,
             formats=formats,
+            differences_only=differences_only,
             progress=lambda message: click.echo(message),
         )
     except Exception as exc:
