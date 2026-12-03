@@ -201,10 +201,11 @@ def load_reference(reference_path: Optional[str] = None) -> TS48Reference:
         json.JSONDecodeError: If reference file is invalid JSON
     """
     if reference_path is None:
-        # Load bundled reference data
-        # Determine path relative to this module
-        module_dir = Path(__file__).parent
-        reference_path = module_dir.parent / 'reference_data' / 'ts48_v7_reference.json'
+        try:
+            from .paths import find_reference_file
+        except ImportError:
+            from paths import find_reference_file
+        reference_path = find_reference_file()
     else:
         reference_path = Path(reference_path)
     

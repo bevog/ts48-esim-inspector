@@ -21,10 +21,18 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+function inspectorToken() {
+  if (state.meta && state.meta.token) return state.meta.token;
+  const meta = document.querySelector('meta[name="inspector-token"]');
+  return meta ? meta.getAttribute('content') : '';
+}
+
 async function api(path, body, raw) {
   const options = body === undefined ? {} : {
     method: 'POST',
-    headers: raw ? { 'X-Inspector': '1', 'X-Filename': encodeURIComponent(raw) } : { 'X-Inspector': '1', 'Content-Type': 'application/json' },
+    headers: raw
+      ? { 'X-Inspector': inspectorToken(), 'X-Filename': encodeURIComponent(raw) }
+      : { 'X-Inspector': inspectorToken(), 'Content-Type': 'application/json' },
     body: raw ? body : JSON.stringify(body),
   };
   const response = await fetch(path, options);

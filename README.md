@@ -596,32 +596,13 @@ for r in results:
 
 ## Contributing
 
-Contributions welcome! Please:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Make your changes with tests
-4. Commit (`git commit -m 'Add amazing feature'`)
-5. Push (`git push origin feature/amazing-feature`)
-6. Open a Pull Request
-
-**Development Setup:**
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, and PR expectations. Security reports: [SECURITY.md](SECURITY.md).
 
 ```bash
-# Clone repository
 git clone https://github.com/bevog/ts48-esim-inspector.git
 cd ts48-esim-inspector
-
-# Install dependencies
-pip install -r requirements.txt
-pip install -r requirements-dev.txt  # If exists
-
-# Run tests
+pip install -e ".[dev]"
 python -m pytest
-
-# Check code style
-black --check src/
-flake8 src/
 ```
 
 ---

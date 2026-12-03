@@ -43,8 +43,16 @@ htmlcov/
 # Reports (user-generated, not test fixtures)
 *.xlsx
 *.csv
+*.docx
+*.pptx
 !tests/fixtures/*.xlsx
 !tests/fixtures/*.csv
+
+# Generated scan / compare JSON outside fixtures (keep sample fixtures)
+reports/
+out/
+output/
+!tests/fixtures/*.json
 
 # OS
 .DS_Store

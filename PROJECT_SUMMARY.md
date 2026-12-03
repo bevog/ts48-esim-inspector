@@ -28,4 +28,4 @@
 
 ## Status
 
-All features in the [User Manual](docs/USER_MANUAL.md) are implemented. 108 automated tests pass (2 more run when an official package and pySim are available).
+All features in the [User Manual](docs/USER_MANUAL.md) are implemented. Packaging is via `pyproject.toml` (`pip install -e ".[dev]"`); GitHub Actions runs pytest on Python 3.9–3.12. Offline automated tests pass (optional official-package cases skip without `TS48_PACKAGE` / `PYSIM_PATH`).

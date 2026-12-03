@@ -4,6 +4,7 @@ import http.client
 import json
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -36,8 +37,13 @@ def request(port, method, path, body=None, headers=None, host='127.0.0.1'):
     return response.status, data, dict(response.getheaders())
 
 
+def csrf_token(port):
+    meta = json.loads(request(port, 'GET', '/api/meta')[1])
+    return meta['token']
+
+
 def post(port, path, body=None, **kwargs):
-    headers = {'X-Inspector': '1'}
+    headers = {'X-Inspector': csrf_token(port)}
     headers.update(kwargs.pop('headers', {}))
     return request(port, 'POST', path, body if body is not None else {}, headers=headers, **kwargs)
 
@@ -79,8 +85,27 @@ def test_post_without_inspector_header_is_refused(server):
     assert status == 403
 
 
+def test_post_with_wrong_inspector_token_is_refused(server):
+    status, _, _ = request(
+        server, 'POST', '/api/cancel', {}, headers={'Host': f'127.0.0.1:{server}', 'X-Inspector': '1'}
+    )
+    assert status == 403
+
+
 def test_path_traversal_is_refused(server):
     assert request(server, 'GET', '/../webapp.py')[0] == 404
+
+
+def test_load_rejects_path_outside_allowed_roots(server, monkeypatch, tmp_path):
+    monkeypatch.delenv('INSPECTOR_ALLOW_ANY_PATH', raising=False)
+    outside = Path('/etc/passwd')
+    if not outside.exists():
+        pytest.skip('/etc/passwd not present')
+    # Force empty allow-list roots by pretending home/cwd/temp are elsewhere
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    status, data, _ = post(server, '/api/load', {'path': str(outside), 'baseline': {'kind': 'none'}})
+    assert status == 400
+    assert b'outside the allowed folders' in data or b'File not found' in data or b'Path' in data
 
 
 def test_simulated_scan_compare_and_export(server, tmp_path):
