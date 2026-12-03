@@ -54,3 +54,25 @@ def test_interfaces_lists_every_interface():
     assert result.exit_code == 0
     for name in ('pcsc', 'at', 'spi', 'i2c', 'i3c', 'simulated'):
         assert name in result.output
+
+
+def test_check_setup_reports_demo_and_tips():
+    result = CliRunner().invoke(cli, ['check-setup'])
+    assert result.exit_code == 0, result.output
+    assert 'demo sample: available' in result.output
+    assert 'Next steps:' in result.output or 'Ready for:' in result.output
+
+
+def test_demo_self_baseline_exits_0(tmp_path):
+    out = tmp_path / 'demo.md'
+    result = CliRunner().invoke(cli, ['demo', '--baseline', 'self', '-o', str(out)])
+    assert result.exit_code == 0, result.output
+    assert 'MATCH' in result.output
+    assert out.exists()
+    assert FAKE_SECRET not in result.output + out.read_text()
+
+
+def test_demo_against_ts48_summary_is_not_a_match():
+    result = CliRunner().invoke(cli, ['demo', '--baseline', 'ts48', '--variant', 'summary'])
+    assert result.exit_code in (1, 2), result.output
+    assert FAKE_SECRET not in result.output

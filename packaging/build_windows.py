@@ -48,11 +48,7 @@ start "" "%~dp0python\pythonw.exe" -m src.gui
     'Check Setup.bat': r'''@echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-echo == Interfaces, devices found and optional components ==
-"%~dp0python\python.exe" -m src.cli interfaces
-echo.
-echo == PC/SC readers ==
-"%~dp0python\python.exe" -m src.cli readers
+"%~dp0python\python.exe" -m src.cli check-setup
 echo.
 pause
 ''',

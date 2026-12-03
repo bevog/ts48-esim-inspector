@@ -2,10 +2,48 @@
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
-const state = { meta: null, source: 'card', result: null, profile: null, markFilter: null, logSeen: 0, polling: null };
+const PREFS_KEY = 'ts48-inspector-prefs-v1';
+const state = {
+  meta: null, source: 'card', result: null, profile: null, markFilter: null, logSeen: 0, polling: null,
+  onlyDiffTouched: false, view: 'setup', busyLabel: '',
+};
 
 const MARK_CLASS = { '=': 'm-same', '≠': 'm-diff', '−': 'm-missing', '+': 'm-extra', '·': 'm-other', '?': 'm-other', '🔒': 'm-locked', '■': 'm-secret' };
 const VERDICT_CLASS = { 'MATCH': 'match', 'DIFFERS': 'differs', 'INCOMPLETE EVIDENCE': 'incomplete' };
+const DIFF_MARKS = new Set(['≠', '−', '+']);
+
+function loadPrefs() {
+  try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') || {}; } catch (_e) { return {}; }
+}
+
+function savePrefs(patch) {
+  const next = { ...loadPrefs(), ...patch };
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(next)); } catch (_e) { /* private mode */ }
+}
+
+function toast(message) {
+  const existing = $('.toast');
+  if (existing) existing.remove();
+  const node = el('div', { class: 'toast', role: 'status' }, message);
+  document.body.append(node);
+  setTimeout(() => node.remove(), 1800);
+}
+
+async function copyText(text) {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Copied');
+  } catch (_e) {
+    const area = el('textarea', {});
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+    toast('Copied');
+  }
+}
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -44,30 +82,41 @@ async function init() {
   state.meta = await api('/api/meta');
   const meta = state.meta;
   const env = meta.environment;
+  const prefs = loadPrefs();
   $('#env-pills').append(
     el('span', { class: 'pill ro' }, 'Read-only'),
     el('span', { class: 'pill' + (env.pcsc.includes('available') ? ' on' : '') }, env.pcsc.includes('available') ? 'PC/SC ready' : 'No pyscard'),
     el('span', { class: 'pill' + (env.pysim.startsWith('pySim available') ? ' on' : '') }, env.pysim.startsWith('pySim available') ? 'pySim decoder' : 'No pySim'),
+    env.demo_scan ? el('span', { class: 'pill on' }, 'Sample ready') : null,
   );
 
   const iface = $('#interface');
   for (const [kind, label] of Object.entries(meta.interfaces)) iface.append(el('option', { value: kind }, label));
-  iface.addEventListener('change', renderInterfaceOptions);
+  if (prefs.interface && meta.interfaces[prefs.interface]) iface.value = prefs.interface;
+  iface.addEventListener('change', () => { savePrefs({ interface: iface.value }); renderInterfaceOptions(); });
   renderInterfaceOptions();
 
   const depths = $('#depths');
   Object.entries(meta.depths).forEach(([key, label], index) => {
-    depths.append(el('label', { class: 'radio' }, el('input', { type: 'radio', name: 'depth', value: key, checked: index === 0 }), label));
+    const checked = prefs.depth ? prefs.depth === key : index === 0;
+    depths.append(el('label', { class: 'radio' }, el('input', { type: 'radio', name: 'depth', value: key, checked }), label));
+  });
+  depths.addEventListener('change', () => {
+    const selected = (document.querySelector('input[name=depth]:checked') || {}).value;
+    if (selected) savePrefs({ depth: selected });
   });
 
   const kind = $('#baseline-kind');
   for (const [key, label] of Object.entries(meta.baseline_kinds)) kind.append(el('option', { value: key }, label));
-  kind.addEventListener('change', renderBaseline);
+  if (prefs.baselineKind && meta.baseline_kinds[prefs.baselineKind]) kind.value = prefs.baselineKind;
+  kind.addEventListener('change', () => { savePrefs({ baselineKind: kind.value }); renderBaseline(); });
   const variant = $('#variant');
   for (const name of meta.ts48_variants) {
     const label = name === 'auto' ? 'Auto: best fit of the installed variants' : name === 'summary' ? 'Bundled summary of the checked files' : name;
     variant.append(el('option', { value: name }, label));
   }
+  if (prefs.variant && meta.ts48_variants.includes(prefs.variant)) variant.value = prefs.variant;
+  variant.addEventListener('change', () => savePrefs({ variant: variant.value }));
   $('#variant-hint').textContent = env.ts48_variants.length
     ? `Installed variants: ${env.ts48_variants.join(', ')}`
     : 'Per-variant references are not installed, so the bundled summary is used. A full TS.48 match cannot be claimed from the summary alone. Use "Another package" with the official TS48 v7 SAIP zip, or run build-reference.';
@@ -79,18 +128,39 @@ async function init() {
   const legend = $('#legend');
   for (const [mark, meaning] of Object.entries(meta.marks)) legend.append(el('span', {}, el('b', {}, mark), meaning));
 
-  $$('.seg').forEach((button) => button.addEventListener('click', () => setSource(button.dataset.source)));
+  $$('.sidebar .seg[data-source]').forEach((button) => button.addEventListener('click', () => setSource(button.dataset.source)));
   $$('.tab').forEach((button) => button.addEventListener('click', () => setTab(button.dataset.tab)));
+  $$('#view-toggle .seg').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
   $('#run').addEventListener('click', run);
+  $('#demo').addEventListener('click', runDemo);
+  $('#banner-demo')?.addEventListener('click', runDemo);
+  if (!meta.demo_available) {
+    $('#demo').hidden = true;
+    const bannerDemo = $('#banner-demo');
+    if (bannerDemo) bannerDemo.hidden = true;
+  }
   $('#cancel').addEventListener('click', () => api('/api/cancel', {}));
   $('#recompare').addEventListener('click', recompare);
   $('#compare-filter').addEventListener('input', renderCompare);
-  $('#only-diff').addEventListener('change', renderCompare);
+  $('#only-diff').addEventListener('change', () => {
+    state.onlyDiffTouched = true;
+    savePrefs({ onlyDiff: $('#only-diff').checked });
+    renderCompare();
+  });
+  if (prefs.onlyDiff) {
+    $('#only-diff').checked = true;
+    state.onlyDiffTouched = true;
+  }
   $('#files-filter').addEventListener('input', renderFiles);
   $('#show-missing').addEventListener('change', renderFiles);
   $('#drawer-close').addEventListener('click', () => { $('#drawer').hidden = true; });
   $('#drawer').addEventListener('click', (event) => { if (event.target.id === 'drawer') $('#drawer').hidden = true; });
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') $('#drawer').hidden = true; });
+  document.addEventListener('keydown', onKey);
+  setSource(prefs.source === 'file' ? 'file' : 'card');
+  setView(window.matchMedia('(max-width: 980px)').matches ? 'setup' : 'results');
+  window.matchMedia('(max-width: 980px)').addEventListener('change', (event) => {
+    if (!event.matches) setView('results');
+  });
 
   const job = await api('/api/job');
   if (job.state === 'running') startPolling();
@@ -99,10 +169,32 @@ async function init() {
 
 function setSource(source) {
   state.source = source;
-  $$('.seg').forEach((button) => button.classList.toggle('active', button.dataset.source === source));
+  savePrefs({ source });
+  $$('.sidebar .seg[data-source]').forEach((button) => button.classList.toggle('active', button.dataset.source === source));
   $('#source-card').hidden = source !== 'card';
   $('#source-file').hidden = source !== 'file';
   $('#run').textContent = source === 'card' ? 'Read card and compare' : 'Open file and compare';
+}
+
+function setView(view) {
+  state.view = view;
+  document.body.classList.toggle('show-setup', view === 'setup');
+  document.body.classList.toggle('show-results', view === 'results');
+  $$('#view-toggle .seg').forEach((button) => button.classList.toggle('active', button.dataset.view === view));
+}
+
+function onKey(event) {
+  if (event.key === 'Escape') {
+    $('#drawer').hidden = true;
+    return;
+  }
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target && event.target.tagName) || '');
+  if (!typing && event.key === '/') {
+    event.preventDefault();
+    const active = $$('.panel').find((panel) => !panel.hidden);
+    const filter = active && active.querySelector('input[type=search]');
+    if (filter) filter.focus();
+  }
 }
 
 function setTab(tab) {
@@ -191,18 +283,38 @@ async function run() {
         if (!body.upload) throw new Error('Choose the dump or package for the simulated card.');
       }
       await api('/api/scan', body);
+      afterJobStarted('Reading the card (read-only)…');
     } else {
       const token = await upload($('#source-upload'));
       const path = $('#source-path').value.trim();
       if (!token && !path) throw new Error('Choose a dump or package, or enter its path.');
       await api('/api/load', { upload: token, path, baseline });
+      afterJobStarted('Opening the file…');
     }
-    $('#log').textContent = '';
-    state.logSeen = 0;
-    startPolling();
   } catch (error) {
     showError(error.message);
   }
+}
+
+async function runDemo() {
+  showError('');
+  try {
+    const baseline = await baselineSpec();
+    await api('/api/demo', { baseline });
+    afterJobStarted('Loading the sample profile…');
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+function afterJobStarted(busyLabel) {
+  $('#log').textContent = '';
+  state.logSeen = 0;
+  state.busyLabel = busyLabel || '';
+  state.onlyDiffTouched = loadPrefs().onlyDiff ? true : false;
+  setView('results');
+  setTab('compare');
+  startPolling();
 }
 
 async function recompare() {
@@ -257,8 +369,14 @@ async function poll() {
 
 function setBusy(busy) {
   $('#progress').hidden = !busy;
-  $('#progress-title').textContent = state.source === 'card' ? 'Reading the card (read-only)…' : 'Opening the file…';
+  if (busy) {
+    $('#progress-title').textContent = state.busyLabel
+      || (state.source === 'card' ? 'Reading the card (read-only)…' : 'Opening the file…');
+  }
   $('#run').disabled = busy;
+  if ($('#demo')) $('#demo').disabled = busy;
+  const bannerDemo = $('#banner-demo');
+  if (bannerDemo) bannerDemo.disabled = busy;
   $('#cancel').hidden = !busy || state.source !== 'card';
 }
 
@@ -274,6 +392,15 @@ async function refreshAll() {
 }
 
 // ---------------------------------------------------------------- rendering
+function maybeAutoOnlyDiff(result) {
+  if (!result || state.onlyDiffTouched) return;
+  const hasDiffs = Object.entries(result.counts || {}).some(([mark, count]) => DIFF_MARKS.has(mark) && count);
+  if (hasDiffs) {
+    $('#only-diff').checked = true;
+    state.onlyDiffTouched = true;
+  }
+}
+
 function renderResult() {
   const banner = $('#banner');
   const result = state.result;
@@ -282,17 +409,23 @@ function renderResult() {
   banner.replaceChildren();
   if (!profile.source) {
     banner.classList.add('empty');
+    const actions = state.meta && state.meta.demo_available
+      ? el('div', { class: 'banner-actions' }, el('button', { type: 'button', class: 'primary', id: 'banner-demo', onclick: runDemo }, 'Try sample profile'))
+      : null;
     banner.append(el('div', { class: 'banner-title' }, 'No profile yet'),
-      el('div', { class: 'banner-text' }, 'Choose a card interface and select Read card and compare, or open a dump or SAIP package.'));
+      el('div', { class: 'banner-text' }, 'Choose a card interface and select Read card and compare, open a dump, or try the bundled sample (no hardware).'),
+      actions);
   } else if (!result) {
     banner.classList.add('inventory');
     banner.append(el('div', { class: 'banner-title' }, 'Inventory only'),
       el('div', { class: 'banner-text' }, `${profile.source} — no comparison was run.`));
   } else {
+    maybeAutoOnlyDiff(result);
     banner.classList.add(VERDICT_CLASS[result.verdict]);
+    const diffCount = Object.entries(result.counts || {}).reduce((sum, [mark, count]) => sum + (DIFF_MARKS.has(mark) ? count : 0), 0);
     banner.append(el('div', { class: 'banner-title' }, result.verdict),
       el('div', { class: 'banner-text' }, result.verdict_text),
-      el('div', { class: 'small' }, `Profile: ${result.profile} · Baseline: ${result.baseline}`),
+      el('div', { class: 'small' }, `Profile: ${result.profile} · Baseline: ${result.baseline}` + (diffCount ? ` · ${diffCount} difference mark(s)` : '')),
       el('ul', {}, result.reasons.map((reason) => el('li', {}, reason))));
     if (result.notes.length) banner.append(el('ul', { class: 'small' }, result.notes.map((note) => el('li', {}, note))));
   }
@@ -417,11 +550,22 @@ function kv(pairs) {
   return el('div', { class: 'kv' }, pairs.filter(([, v]) => v !== undefined && v !== null && v !== '').flatMap(([k, v]) => [el('div', {}, k), el('div', {}, String(v))]));
 }
 
+function drawerActions(path, hex) {
+  const actions = el('div', { class: 'drawer-actions' },
+    el('button', { type: 'button', class: 'ghost', onclick: () => copyText(path) }, 'Copy path'));
+  if (hex && hex !== '[REDACTED]') {
+    actions.append(el('button', { type: 'button', class: 'ghost', onclick: () => copyText(hex) }, 'Copy hex'));
+  }
+  return actions;
+}
+
 function openDiff(row) {
   $('#drawer-title').textContent = `${row.mark} ${row.name} — ${row.key}`;
   const body = $('#drawer-body');
-  body.replaceChildren(kv([['Status', row.status], ['Expected', row.expected], ['Actual', row.actual], ['Application', row.application],
-    ['Critical TS.48 file', row.critical ? 'yes' : ''], ['Details', row.details.join('; ')]]));
+  body.replaceChildren(
+    drawerActions(row.key, row.actual_hex || row.expected_hex),
+    kv([['Status', row.status], ['Expected', row.expected], ['Actual', row.actual], ['Application', row.application],
+      ['Critical TS.48 file', row.critical ? 'yes' : ''], ['Details', row.details.join('; ')]]));
   if (row.sensitive) body.append(el('p', { class: 'redacted' }, 'Secret file: content is never shown. Only match / mismatch / not provided is reported.'));
   if (row.expected_hex || row.actual_hex) {
     const recordSize = row.diff_records.length ? row.record_size : 0;
@@ -438,9 +582,14 @@ async function openFile(key) {
     const record = await api(`/api/file?key=${encodeURIComponent(key)}`);
     $('#drawer-title').textContent = `${record.name || key} — ${key}`;
     const body = $('#drawer-body');
-    body.replaceChildren(kv([['File ID', record.file_id], ['Application', record.application], ['Structure', record.structure],
-      ['Size', record.length], ['Record size', record.record_size], ['Records', record.num_records], ['Access', record.access_type],
-      ['Channel', record.channel], ['Status', record.read_status], ['Status word', record.sw], ['AID', record.aid], ['Note', record.content_note || record.notes]]));
+    const hex = record.content_hex && record.content_hex !== '[REDACTED]'
+      ? record.content_hex
+      : (Array.isArray(record.records_hex) ? record.records_hex.join('') : '');
+    body.replaceChildren(
+      drawerActions(key, hex),
+      kv([['File ID', record.file_id], ['Application', record.application], ['Structure', record.structure],
+        ['Size', record.length], ['Record size', record.record_size], ['Records', record.num_records], ['Access', record.access_type],
+        ['Channel', record.channel], ['Status', record.read_status], ['Status word', record.sw], ['AID', record.aid], ['Note', record.content_note || record.notes]]));
     if (record.content_hex === '[REDACTED]' || record.sensitive) {
       body.append(el('p', { class: 'redacted' }, 'Secret file: content is never shown.'));
     } else if (record.records_hex && Array.isArray(record.records_hex)) {

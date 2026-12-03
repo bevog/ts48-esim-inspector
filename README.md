@@ -234,7 +234,7 @@ pip install pyftdi
 - Check **Applications** tab for ISIM status
 - Export to **Excel** or **Word** for documentation
 
-**No Hardware?** Try **Simulated card** mode with a sample dump file.
+**No Hardware?** Click **Try sample profile** in the GUI, or run `python -m src.cli demo`.
 
 ---
 
@@ -243,6 +243,11 @@ pip install pyftdi
 ### Basic Examples
 
 ```bash
+# Setup check and bundled sample (no hardware)
+python -m src.cli check-setup
+python -m src.cli demo
+python -m src.cli demo --baseline self -o sample-match.md
+
 # Quick validation - read card, compare with TS.48, export Excel
 python -m src.cli validate --reader -o report.xlsx
 
@@ -402,6 +407,7 @@ ts48-esim-inspector/
 ├── requirements.txt              # Python dependencies
 ├── setup.py                      # Package metadata
 ├── start.bat / start_web.bat     # Windows launchers
+├── start.sh / start_web.sh       # Linux / macOS launchers
 └── .gitignore                    # Git exclusions
 ```
 

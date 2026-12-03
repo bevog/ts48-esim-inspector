@@ -1,0 +1,240 @@
+{
+ "format": "esim-profile-inspector/1",
+ "source_type": "demo",
+ "source": "Sample profile (bundled demo)",
+ "interface": "",
+ "complete": true,
+ "coverage": {},
+ "package": {},
+ "applications": {
+  "USIM": {
+   "aid": "A0000000871002FF49FF0589",
+   "in_ef_dir": true,
+   "selected": true,
+   "channel": 0
+  },
+  "ISIM": {
+   "aid": "A0000000871004FF49FF0589",
+   "in_ef_dir": true,
+   "selected": true,
+   "channel": 1
+  }
+ },
+ "euicc": {
+  "isd_r_aid": "A0000005591010FFFFFFFF8900000100",
+  "eid_raw": "BF3E125A1089049032123451234512345678901235",
+  "euicc_info1_raw": "BF2006820302020004",
+  "profiles_raw": "BF2D1FA01DE31B5A0A980010325476981032149F7001019209545334382074657374"
+ },
+ "records": [
+  {
+   "key": "MF",
+   "type": "MF",
+   "structure": "df",
+   "read_status": "ok",
+   "file_id": "3F00",
+   "name": "MF"
+  },
+  {
+   "key": "MF/2FE2",
+   "file_id": "2FE2",
+   "application": "MF",
+   "structure": "transparent",
+   "read_status": "ok",
+   "content_hex": "98001032547698103214",
+   "length": 10,
+   "access_type": "BINARY",
+   "name": "EF_ICCID"
+  },
+  {
+   "key": "MF/2F00",
+   "file_id": "2F00",
+   "application": "MF",
+   "structure": "linear_fixed",
+   "read_status": "ok",
+   "records_hex": [
+    "61144F0CA0000000871002FF49FF058950045553494DFFFFFFFFFFFFFFFFFFFFFF",
+    "61144F0CA0000000871004FF49FF058950044953494DFFFFFFFFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+   ],
+   "record_size": 33,
+   "num_records": 4,
+   "length": 132,
+   "access_type": "RECORD",
+   "name": "EF_DIR"
+  },
+  {
+   "key": "MF/7F10",
+   "type": "DF",
+   "structure": "df",
+   "read_status": "ok",
+   "file_id": "7F10",
+   "name": "DF_TELECOM"
+  },
+  {
+   "key": "MF/7F10/6F3A",
+   "file_id": "6F3A",
+   "application": "TELECOM",
+   "structure": "linear_fixed",
+   "read_status": "ok",
+   "records_hex": [
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+   ],
+   "record_size": 30,
+   "num_records": 2,
+   "length": 60,
+   "access_type": "RECORD",
+   "name": "EF_ADN"
+  },
+  {
+   "key": "ADF.USIM",
+   "type": "ADF",
+   "structure": "df",
+   "aid": "A0000000871002FF49FF0589",
+   "application": "USIM",
+   "read_status": "ok",
+   "file_id": "7FD0",
+   "name": "ADF_USIM"
+  },
+  {
+   "key": "ADF.USIM/6F07",
+   "file_id": "6F07",
+   "application": "USIM",
+   "structure": "transparent",
+   "read_status": "ok",
+   "content_hex": "080910101032547698",
+   "length": 9,
+   "access_type": "BINARY",
+   "name": "EF_IMSI"
+  },
+  {
+   "key": "ADF.USIM/6F38",
+   "file_id": "6F38",
+   "application": "USIM",
+   "structure": "transparent",
+   "read_status": "ok",
+   "content_hex": "9E6B1D9C67000000",
+   "length": 8,
+   "access_type": "BINARY",
+   "name": "EF_UST"
+  },
+  {
+   "key": "ADF.USIM/6F3E",
+   "file_id": "6F3E",
+   "application": "USIM",
+   "structure": "transparent",
+   "read_status": "ok",
+   "content_hex": "FFFF",
+   "length": 2,
+   "access_type": "BINARY",
+   "name": "EF_GID1"
+  },
+  {
+   "key": "ADF.USIM/6F3F",
+   "file_id": "6F3F",
+   "application": "USIM",
+   "structure": "transparent",
+   "read_status": "ok",
+   "content_hex": "FFFF",
+   "length": 2,
+   "access_type": "BINARY",
+   "name": "EF_GID2"
+  },
+  {
+   "key": "ADF.USIM/6FC5",
+   "file_id": "6FC5",
+   "application": "USIM",
+   "structure": "linear_fixed",
+   "read_status": "ok",
+   "records_hex": [
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+   ],
+   "record_size": 20,
+   "num_records": 5,
+   "length": 100,
+   "access_type": "RECORD",
+   "name": "EF_PNN"
+  },
+  {
+   "key": "ADF.USIM/6FC6",
+   "file_id": "6FC6",
+   "application": "USIM",
+   "structure": "linear_fixed",
+   "read_status": "ok",
+   "records_hex": [
+    "FFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFF"
+   ],
+   "record_size": 8,
+   "num_records": 10,
+   "length": 80,
+   "access_type": "RECORD",
+   "name": "EF_OPL"
+  },
+  {
+   "key": "ADF.USIM/6F08",
+   "file_id": "6F08",
+   "application": "USIM",
+   "structure": "transparent",
+   "read_status": "ok",
+   "length": 17,
+   "access_type": "BINARY",
+   "name": "EF_Keys",
+   "sensitive": true,
+   "content_sha256": "7eb850b3f18bae5851f43fcf01f2ed52def64fb3edbb9349d7e1e0162a14e890"
+  },
+  {
+   "key": "ADF.ISIM",
+   "type": "ADF",
+   "structure": "df",
+   "aid": "A0000000871004FF49FF0589",
+   "application": "ISIM",
+   "read_status": "ok",
+   "file_id": "7FB0",
+   "name": "ADF_ISIM"
+  },
+  {
+   "key": "ADF.ISIM/6F02",
+   "file_id": "6F02",
+   "application": "ISIM",
+   "structure": "transparent",
+   "read_status": "ok",
+   "content_hex": "8007696D7069406E6574",
+   "length": 10,
+   "access_type": "BINARY",
+   "name": "EF_IMPI"
+  },
+  {
+   "key": "ADF.ISIM/6F04",
+   "file_id": "6F04",
+   "application": "ISIM",
+   "structure": "linear_fixed",
+   "read_status": "ok",
+   "records_hex": [
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+   ],
+   "record_size": 16,
+   "num_records": 2,
+   "length": 32,
+   "access_type": "RECORD",
+   "name": "EF_IMPU"
+  }
+ ],
+ "warnings": [],
+ "errors": []
+}

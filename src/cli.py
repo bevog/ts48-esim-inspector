@@ -236,6 +236,66 @@ def interfaces():
         click.echo(f'{key}: {value}')
 
 
+@cli.command('check-setup')
+def check_setup_cmd():
+    """Summarize whether this PC can read cards, decode packages, and run the sample."""
+    report = svc.check_setup()
+    env = report['environment']
+    click.echo('TS.48 eSIM Profile Inspector — setup check')
+    click.echo('=' * 56)
+    for key in ('pcsc', 'at', 'ftdi', 'pysim'):
+        click.echo(f'{key}: {env[key]}')
+    variants = env.get('ts48_variants') or []
+    click.echo(f"ts48_variants: {', '.join(variants) if variants else '(none installed)'}")
+    click.echo(f"demo sample: {'available' if env.get('demo_scan') else 'missing'}")
+    click.echo('')
+    if report['pcsc_readers']:
+        click.echo('PC/SC readers:')
+        for name in report['pcsc_readers']:
+            click.echo(f'  • {name}')
+    else:
+        click.echo('PC/SC readers: none found' + (f' ({report["reader_note"]})' if report['reader_note'] else ''))
+    if report['tips']:
+        click.echo('')
+        click.echo('Next steps:')
+        for tip in report['tips']:
+            click.echo(f'  • {tip}')
+    ready = []
+    if report['ok_for_demo']:
+        ready.append('demo')
+    if report['ok_for_pcsc']:
+        ready.append('PC/SC card read')
+    click.echo('')
+    click.echo('Ready for: ' + (', '.join(ready) if ready else 'install steps above first'))
+
+
+@cli.command()
+@click.option('--baseline', type=click.Choice(['ts48', 'file', 'self']), default='ts48', show_default=True,
+              help='ts48: bundled TS.48 summary/variants. self: compare the sample to itself (MATCH).')
+@click.option('--variant', default='auto', show_default=True, help='TS.48 variant when --baseline ts48')
+@click.option('--output', '-o', 'outputs', multiple=True, help='Report file, repeatable')
+@click.option('--no-summary', is_flag=True, help='Do not print the result')
+def demo(baseline, variant, outputs, no_summary):
+    """Load the bundled sample profile (no hardware) and compare it.
+
+    Use this to learn the marks and reports before connecting a reader.
+    """
+    try:
+        profile = svc.load_demo()
+        if baseline == 'self':
+            diff = svc.run_compare(profile, 'file', path=str(svc.demo_scan_path()))
+        else:
+            diff = svc.run_compare(profile, 'ts48', variant=variant)
+        if not no_summary and diff:
+            _print_result(diff)
+        _export(profile, diff, outputs)
+        if diff:
+            sys.exit(EXIT_CODES[diff.verdict])
+    except Exception as exc:
+        click.echo(f'Error: {exc}', err=True)
+        sys.exit(3)
+
+
 @cli.command()
 @click.option('--port', default=48148, show_default=True, help='Local port')
 @click.option('--no-browser', is_flag=True, help='Do not open a browser window')

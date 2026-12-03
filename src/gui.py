@@ -53,6 +53,7 @@ class InspectorGUI:
         self.busy = False
         self.option_vars: Dict[str, tk.StringVar] = {}
         self.diff_rows: Dict[str, Dict[str, Any]] = {}
+        self._only_diff_auto = False
 
         style = ttk.Style()
         if 'vista' in style.theme_names():
@@ -155,6 +156,10 @@ class InspectorGUI:
         actions.pack(fill=tk.X)
         self.run_button = ttk.Button(actions, text='Read card and compare', command=self._run)
         self.run_button.pack(fill=tk.X)
+        self.demo_button = ttk.Button(actions, text='Try sample profile', command=self._run_demo)
+        self.demo_button.pack(fill=tk.X, pady=(4, 0))
+        if not svc.demo_scan_path().is_file():
+            self.demo_button.configure(state=tk.DISABLED)
         row = ttk.Frame(actions)
         row.pack(fill=tk.X, pady=4)
         self.cancel_button = ttk.Button(row, text='Cancel', command=self.cancel.set, state=tk.DISABLED)
@@ -313,7 +318,8 @@ class InspectorGUI:
         self.mark_filter.bind('<<ComboboxSelected>>', lambda _e: self._render_compare())
         self.mark_filter.pack(side=tk.LEFT, padx=4)
         self.only_diff = tk.BooleanVar()
-        ttk.Checkbutton(bar, text='Differences only', variable=self.only_diff, command=self._render_compare).pack(side=tk.LEFT, padx=8)
+        ttk.Checkbutton(bar, text='Differences only', variable=self.only_diff,
+                        command=self._on_only_diff).pack(side=tk.LEFT, padx=8)
         self.compare_tree = self._tree(tab, ('Mark', 'Path', 'Name', 'Expected', 'Actual', 'Details'), (50, 210, 140, 170, 170, 360))
         self.compare_tree.bind('<<TreeviewSelect>>', self._on_compare_select)
         self.compare_detail = self._detail_box(tab)
@@ -406,6 +412,24 @@ class InspectorGUI:
         self.cancel.clear()
         threading.Thread(target=self._worker, args=args, daemon=True).start()
 
+    def _run_demo(self) -> None:
+        if self.busy:
+            return
+        path = svc.demo_scan_path()
+        if not path.is_file():
+            messagebox.showwarning(APP_TITLE, 'Bundled sample profile is missing.')
+            return
+        try:
+            baseline = self._baseline_spec()
+        except ValueError as exc:
+            messagebox.showwarning(APP_TITLE, str(exc))
+            return
+        self._set_busy(True)
+        self.log.delete('1.0', tk.END)
+        self.cancel.clear()
+        self.status.set('Loading the sample profile…')
+        threading.Thread(target=self._worker, args=('load', str(path), baseline), daemon=True).start()
+
     def _worker(self, action: str, *args) -> None:
         log = lambda message: self.events.put(('log', message))  # noqa: E731
         try:
@@ -454,6 +478,7 @@ class InspectorGUI:
                     self.status.set(event[1])
                 elif event[0] == 'done':
                     self.profile, self.diff = event[1], event[2]
+                    self._only_diff_auto = False
                     self._set_busy(False)
                     self._render_all()
                     self.status.set('Done.' if not self.diff else f'Done: {self.diff.verdict}')
@@ -468,6 +493,8 @@ class InspectorGUI:
     def _set_busy(self, busy: bool) -> None:
         self.busy = busy
         self.run_button.configure(state=tk.DISABLED if busy else tk.NORMAL)
+        demo_enabled = (not busy) and svc.demo_scan_path().is_file()
+        self.demo_button.configure(state=tk.NORMAL if demo_enabled else tk.DISABLED)
         self.cancel_button.configure(state=tk.NORMAL if busy and self.source.get() == 'card' else tk.DISABLED)
         if busy:
             self.progress.pack(fill=tk.X, before=self.notebook, pady=(0, 6))
@@ -514,7 +541,8 @@ class InspectorGUI:
         self.recompare_button.configure(state=tk.NORMAL if self.profile else tk.DISABLED)
         if not self.profile:
             self.verdict.configure(text='No profile yet', foreground='#17202c')
-            self.verdict_text.configure(text='Choose an interface and select "Read card and compare", or open a dump or SAIP package.')
+            self.verdict_text.configure(
+                text='Choose an interface and select "Read card and compare", open a dump, or click "Try sample profile" (no hardware).')
             self.counts.configure(text='')
         elif not self.diff:
             self.verdict.configure(text='Inventory only', foreground='#1f5eff')
@@ -522,15 +550,23 @@ class InspectorGUI:
             self.counts.configure(text='')
         else:
             diff = self.diff
+            counts = diff.counts()
+            if not self._only_diff_auto and any(counts.get(mark) for mark in DIFF_MARKS):
+                self.only_diff.set(True)
+                self._only_diff_auto = True
             self.verdict.configure(text=diff.verdict, foreground=VERDICT_COLORS.get(diff.verdict, '#17202c'))
             lines = [f'Profile: {diff.profile_label}    Baseline: {diff.baseline_label}'] + [f'• {r}' for r in diff.reasons]
             lines += [f'Note: {n}' for n in diff.notes]
             self.verdict_text.configure(text='\n'.join(lines))
-            self.counts.configure(text='   '.join(f'{mark} {count}' for mark, count in diff.counts().items() if count))
+            self.counts.configure(text='   '.join(f'{mark} {count}' for mark, count in counts.items() if count))
         self._render_compare()
         self._render_files()
         self._render_apps()
         self._render_euicc()
+
+    def _on_only_diff(self) -> None:
+        self._only_diff_auto = True
+        self._render_compare()
 
     def _render_compare(self) -> None:
         tree = self.compare_tree
