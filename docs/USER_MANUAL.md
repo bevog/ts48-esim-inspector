@@ -348,6 +348,8 @@ See [Section 10](#10-command-line) for complete CLI reference.
 
 This walkthrough demonstrates the most common use case: reading a physical card and comparing it against the TS.48 v7 baseline.
 
+**No hardware?** Click **Try sample profile** in the GUI, or run `python -m src.cli demo`, then skip to reviewing the Comparison tab. Use `demo --baseline self` when you want a MATCH walkthrough.
+
 ### Prerequisites
 
 - ✓ Card reader connected with eSIM/UICC inserted

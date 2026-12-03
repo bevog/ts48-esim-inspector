@@ -338,7 +338,10 @@ async function recompare() {
 async function exportReport(format) {
   showError('');
   try {
-    const data = await api('/api/export', { format });
+    const data = await api('/api/export', {
+      format,
+      differences_only: $('#export-diffs-only') ? $('#export-diffs-only').checked : false,
+    });
     const link = el('a', { href: data.url, download: data.name });
     document.body.append(link);
     link.click();

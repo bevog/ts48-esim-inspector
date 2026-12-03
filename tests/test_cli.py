@@ -107,3 +107,22 @@ def test_batch_validate_writes_summary_and_uses_worst_exit(tmp_path):
     assert summary['differs'] == 1
     assert (out_dir / 'summary.md').exists()
     assert FAKE_SECRET not in result.output + (out_dir / 'summary.md').read_text()
+
+
+def test_differences_only_export_keeps_counts_but_filters_rows(tmp_path):
+    base = _write(tmp_path / 'base.json', build_profile())
+    other = _write(tmp_path / 'other.json', build_profile(include_isim=False))
+    out = tmp_path / 'diffs.json'
+    result = CliRunner().invoke(cli, [
+        'compare', str(base), str(other), '--differences-only', '-o', str(out),
+    ])
+    assert result.exit_code == 1, result.output
+    data = json.loads(out.read_text())
+    assert data['differences_only'] is True
+    comparison = data['comparison']
+    assert comparison['differences_only'] is True
+    assert comparison['counts'].get('=')  # full counts retained
+    marks = {row['mark'] for row in comparison['rows']}
+    assert '−' in marks
+    assert '=' not in marks
+    assert FAKE_SECRET not in out.read_text()
