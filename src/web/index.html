@@ -92,7 +92,9 @@
     <section class="card">
       <h2><span class="step">3</span> Export</h2>
       <div class="export-grid" id="exports"></div>
-      <p class="hint">Exports never contain Ki/K, OPc, ADM, PIN, PUK or activation secrets.</p>
+      <label class="check"><input type="checkbox" id="export-diffs-only"> Differences only in export</label>
+      <button type="button" id="save-scan" class="ghost" disabled style="width:100%;margin-top:.5rem">Save scan JSON</button>
+      <p class="hint">Save scan writes a reusable dump/baseline. Tick Differences only in export to keep ≠ / − / + rows in reports. Exports never contain Ki/K, OPc, ADM, PIN, PUK or activation secrets.</p>
     </section>
   </aside>
 

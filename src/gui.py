@@ -176,6 +176,11 @@ class InspectorGUI:
             self.export_buttons.append(button)
         for column in range(3):
             export.columnconfigure(column, weight=1)
+        self.export_diffs_only = tk.BooleanVar(value=False)
+        ttk.Checkbutton(export, text='Differences only in export', variable=self.export_diffs_only).grid(
+            row=(len(svc.FORMATS) + 2) // 3, column=0, columnspan=3, sticky='w', padx=2, pady=(6, 0))
+        self.save_scan_button = ttk.Button(export, text='Save scan JSON', state=tk.DISABLED, command=self._save_scan)
+        self.save_scan_button.grid(row=(len(svc.FORMATS) + 3) // 3 + 1, column=0, columnspan=3, sticky='ew', padx=2, pady=(6, 2))
         ttk.Button(side, text='Open the browser GUI', command=self._open_browser_gui).pack(fill=tk.X)
 
     def _path_row(self, parent, variable: tk.StringVar) -> None:
@@ -503,6 +508,22 @@ class InspectorGUI:
             self.progress.stop()
             self.progress.pack_forget()
 
+    def _save_scan(self) -> None:
+        if not self.profile:
+            return
+        path = filedialog.asksaveasfilename(
+            title='Save scan JSON', defaultextension='.json',
+            initialfile=f"esim-scan-{time.strftime('%Y%m%d-%H%M%S')}.json",
+            filetypes=[('Scan JSON', '*.json'), ('All files', '*.*')])
+        if not path:
+            return
+        try:
+            written = svc.save_scan(self.profile, path)
+            self.status.set(f'Saved scan {written}')
+            messagebox.showinfo(APP_TITLE, f'Saved reusable scan:\n{written}')
+        except Exception as exc:
+            messagebox.showerror(APP_TITLE, str(exc))
+
     def _export(self, fmt: str) -> None:
         if not self.profile:
             return
@@ -514,7 +535,8 @@ class InspectorGUI:
         if not path:
             return
         try:
-            written = svc.export_report(svc.make_report(self.profile, self.diff), path, fmt)
+            report = svc.make_report(self.profile, self.diff, differences_only=self.export_diffs_only.get())
+            written = svc.export_report(report, path, fmt)
             messagebox.showinfo(APP_TITLE, 'Exported:\n' + '\n'.join(str(item) for item in written))
         except SecretLeakError as exc:
             messagebox.showerror(APP_TITLE, f'Export stopped to protect secrets:\n{exc}')
@@ -538,6 +560,7 @@ class InspectorGUI:
     def _render_all(self) -> None:
         for button in self.export_buttons:
             button.configure(state=tk.NORMAL if self.profile else tk.DISABLED)
+        self.save_scan_button.configure(state=tk.NORMAL if self.profile else tk.DISABLED)
         self.recompare_button.configure(state=tk.NORMAL if self.profile else tk.DISABLED)
         if not self.profile:
             self.verdict.configure(text='No profile yet', foreground='#17202c')

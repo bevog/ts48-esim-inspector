@@ -248,6 +248,10 @@ python -m src.cli check-setup
 python -m src.cli demo
 python -m src.cli demo --baseline self -o sample-match.md
 
+# Save a reusable scan, then batch-validate a folder of dumps
+python -m src.cli save-scan -i card.json -o golden.json
+python -m src.cli batch-validate ./dumps --baseline file --baseline-file golden.json --out-dir ./reports
+
 # Quick validation - read card, compare with TS.48, export Excel
 python -m src.cli validate --reader -o report.xlsx
 

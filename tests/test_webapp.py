@@ -136,3 +136,16 @@ def test_demo_endpoint_loads_bundled_sample(server):
     result = json.loads(request(server, 'GET', '/api/result')[1])
     assert result['verdict'] != 'MATCH'
     assert result['rows']
+
+
+def test_save_scan_download_has_no_secrets(server):
+    status, data, _ = post(server, '/api/save-scan', {})
+    assert status == 200, data
+    payload = json.loads(data)
+    status, body, headers = request(server, 'GET', payload['url'])
+    assert status == 200 and body
+    assert 'attachment' in headers['Content-Disposition']
+    assert FAKE_SECRET.encode() not in body
+    scan = json.loads(body)
+    assert scan.get('format') == 'esim-profile-inspector/1'
+    assert scan.get('records')
