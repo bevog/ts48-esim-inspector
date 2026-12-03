@@ -207,6 +207,76 @@ def scan(input_path, reader, reader_name, interface, opts, pin, pin2, adm, adm_r
     _export(profile, None, outputs)
 
 
+@cli.command('save-scan')
+@source_options
+@click.option('--output', '-o', 'output_path', required=True, help='Scan JSON path (reusable as dump or baseline)')
+def save_scan_cmd(input_path, reader, reader_name, interface, opts, pin, pin2, adm, adm_ref, depth, no_euicc,
+                  pysim_path, output_path):
+    """Save a profile as scan JSON (secrets as digests only). Prefer this over a full report when the file will be a baseline."""
+    try:
+        profile = _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path,
+                                pin2=pin2, adm=adm, adm_ref=adm_ref)
+        path = svc.save_scan(profile, output_path)
+        click.echo(f'Saved scan {path}')
+    except SecretLeakError as exc:
+        click.echo(f'! {exc}', err=True)
+        sys.exit(3)
+    except Exception as exc:
+        click.echo(f'Error: {exc}', err=True)
+        sys.exit(3)
+
+
+@cli.command('batch-validate')
+@click.argument('inputs', nargs=-1, required=True)
+@click.option('--baseline', type=click.Choice(['ts48', 'file']), default='ts48', show_default=True)
+@click.option('--variant', default='auto', show_default=True, help='TS.48 variant when --baseline ts48')
+@click.option('--baseline-file', help='Baseline package, dump or saved scan (with --baseline file)')
+@click.option('--member', help='Package inside a zip baseline to use instead of the best fit')
+@click.option('--out-dir', 'out_dir', required=True, type=click.Path(),
+              help='Folder for per-item reports plus summary.md and summary.json')
+@click.option('--format', 'formats', multiple=True, default=('md', 'json'), show_default=True,
+              help='Report format, repeatable (md json xlsx csv docx pptx)')
+@click.option('--pysim-path', help='Folder that contains pySim (for SAIP package decoding)')
+def batch_validate_cmd(inputs, baseline, variant, baseline_file, member, out_dir, formats, pysim_path):
+    """Validate many dumps/packages against one baseline and write a batch summary.
+
+    INPUTS may be files, directories of dumps/packages, or globs.
+
+    Exit code: 0 all MATCH, 1 any DIFFERS, 2 any INCOMPLETE EVIDENCE (and no DIFFERS),
+    3 every item failed or a hard error occurred before the run.
+    """
+    if pysim_path:
+        svc.set_pysim_path(pysim_path)
+    if baseline == 'file' and not baseline_file:
+        raise click.UsageError('--baseline file needs --baseline-file')
+    try:
+        paths = svc.discover_batch_inputs(inputs)
+        summary = svc.batch_validate(
+            paths,
+            baseline_kind=baseline,
+            variant=variant,
+            baseline_path=baseline_file,
+            member=member,
+            out_dir=out_dir,
+            formats=formats,
+            progress=lambda message: click.echo(message),
+        )
+    except Exception as exc:
+        click.echo(f'Error: {exc}', err=True)
+        sys.exit(3)
+    click.echo('')
+    click.echo(f"Summary: MATCH {summary['match']}  DIFFERS {summary['differs']}  "
+               f"INCOMPLETE {summary['incomplete']}  ERROR {summary['error']}")
+    click.echo(f"Wrote {summary['summary_md']}")
+    click.echo(f"Wrote {summary['summary_json']}")
+    if summary['total'] and summary['error'] == summary['total']:
+        sys.exit(3)
+    worst = summary.get('worst_verdict')
+    if worst:
+        sys.exit(EXIT_CODES[worst])
+    sys.exit(3)
+
+
 @cli.command('build-reference')
 @click.option('--package', 'package_path', required=True, help='Official TS48_v7.0_SAIP2.3 zip, or a folder of .der files')
 @click.option('--out', 'out_dir', default=None, help='Output folder (default reference_data/ts48_v7)')
