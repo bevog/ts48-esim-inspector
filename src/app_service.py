@@ -3,6 +3,8 @@ Shared operations behind the desktop GUI, the browser GUI and the command line:
 scan a card, load a file, compare with a baseline, build and export a report.
 """
 
+import json
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 try:
@@ -144,6 +146,73 @@ def export_report(report: Report, path: str, fmt: Optional[str] = None):
     return export(report, path, fmt)
 
 
+def set_file_content(profile: ProfileData, key: str, *, content_hex: Optional[str] = None,
+                     records_hex: Optional[List[str]] = None) -> None:
+    try:
+        from .profile_edit import set_file_content as _set
+    except ImportError:
+        from profile_edit import set_file_content as _set
+    return _set(profile, key, content_hex=content_hex, records_hex=records_hex)
+
+
+def apply_patch(profile: ProfileData, patch: Dict[str, Any]) -> List[Dict[str, Any]]:
+    try:
+        from .profile_edit import apply_patch as _apply
+    except ImportError:
+        from profile_edit import apply_patch as _apply
+    return _apply(profile, patch)
+
+
+def load_patch(path: str) -> Dict[str, Any]:
+    try:
+        from .profile_edit import load_patch as _load
+    except ImportError:
+        from profile_edit import load_patch as _load
+    return _load(path)
+
+
+def is_editable(profile: ProfileData, key: str) -> bool:
+    try:
+        from .profile_edit import is_editable as _check
+    except ImportError:
+        from profile_edit import is_editable as _check
+    return _check(profile, key)
+
+
+def describe_edit_target(profile: ProfileData, key: str) -> Dict[str, Any]:
+    try:
+        from .profile_edit import describe_edit_target as _describe
+    except ImportError:
+        from profile_edit import describe_edit_target as _describe
+    return _describe(profile, key)
+
+
+def validate_file_content(profile: ProfileData, key: str, *, content_hex: Optional[str] = None,
+                          records_hex: Optional[List[str]] = None):
+    try:
+        from .profile_edit import validate_file_content as _validate
+    except ImportError:
+        from profile_edit import validate_file_content as _validate
+    return _validate(profile, key, content_hex=content_hex, records_hex=records_hex)
+
+
+def summarize_patch_results(results: List[Dict[str, Any]]) -> Dict[str, Any]:
+    try:
+        from .profile_edit import summarize_patch_results as _summary
+    except ImportError:
+        from profile_edit import summarize_patch_results as _summary
+    return _summary(results)
+
+
+def save_profile_json(profile: ProfileData, path: str) -> str:
+    """Write a re-importable JSON profile (secrets as digests only)."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(baselines.serialize_profile(profile), indent=2, ensure_ascii=False),
+                      encoding='utf-8')
+    return str(target)
+
+
 def environment_status() -> Dict[str, Any]:
     try:
         import smartcard  # noqa: F401
@@ -166,4 +235,6 @@ def environment_status() -> Dict[str, Any]:
 
 __all__ = ['INTERFACES', 'INTERFACE_OPTIONS', 'SCAN_DEPTHS', 'BASELINE_KINDS', 'FORMATS', 'scan', 'load_file',
            'run_compare', 'make_report', 'export_report', 'list_devices', 'ts48_variant_choices',
-           'environment_status', 'set_pysim_path']
+           'environment_status', 'set_pysim_path', 'set_file_content', 'apply_patch', 'load_patch',
+           'save_profile_json', 'is_editable', 'describe_edit_target', 'validate_file_content',
+           'summarize_patch_results']

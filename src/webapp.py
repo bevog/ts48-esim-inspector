@@ -66,6 +66,12 @@ STATE = State()
 def _profile_summary(profile) -> Dict[str, Any]:
     if profile is None:
         return {}
+    edited_keys = sorted(getattr(profile, 'edited_keys', set()) or set())
+    rows = inventory_rows(profile)
+    for row in rows:
+        key = row.get('Path') or ''
+        row['Editable'] = svc.is_editable(profile, key)
+        row['Edited'] = key in edited_keys
     return {
         'source': profile.label,
         'source_type': profile.source_type,
@@ -74,10 +80,12 @@ def _profile_summary(profile) -> Dict[str, Any]:
         'coverage': profile.coverage,
         'package': profile.package,
         'applications': profile.applications,
-        'files': inventory_rows(profile),
+        'files': rows,
         'euicc': [list(pair) for pair in euicc_rows(profile.euicc)],
         'errors': profile.errors,
         'warnings': profile.warnings,
+        'edited': bool(getattr(profile, 'edited', False)),
+        'edited_keys': edited_keys,
     }
 
 
@@ -191,11 +199,15 @@ class Handler(BaseHTTPRequestHandler):
             if route == '/api/result':
                 return self._json(STATE.diff.to_dict() if STATE.diff else None)
             if route == '/api/file':
-                record = STATE.profile.files.get(query.get('key', '')) if STATE.profile else None
+                key = query.get('key', '')
+                record = STATE.profile.files.get(key) if STATE.profile else None
                 if record is None:
                     return self._error('No such file', 404)
                 safe = redact_file_for_display(record)
-                return self._json({key: value for key, value in safe.items() if key != 'content'})
+                payload = {name: value for name, value in safe.items() if name != 'content'}
+                payload['edit'] = svc.describe_edit_target(STATE.profile, key)
+                payload['edited'] = key in (getattr(STATE.profile, 'edited_keys', set()) or set())
+                return self._json(payload)
             if route.startswith('/api/download/'):
                 token = route.rsplit('/', 1)[-1]
                 path = STATE.downloads.get(token)
@@ -266,6 +278,38 @@ class Handler(BaseHTTPRequestHandler):
                 token = uuid.uuid4().hex
                 STATE.downloads[token] = written[0]
                 return self._json({'url': f'/api/download/{token}', 'name': written[0].name})
+            if route == '/api/file/validate':
+                if STATE.profile is None:
+                    return self._error('Read a card or load a file first')
+                key = data.get('key') or ''
+                ok, message = svc.validate_file_content(
+                    STATE.profile, key,
+                    content_hex=data.get('content_hex'),
+                    records_hex=data.get('records_hex'))
+                return self._json({'ok': ok, 'key': key, 'message': message})
+            if route == '/api/file/edit':
+                if STATE.profile is None:
+                    return self._error('Read a card or load a file first')
+                key = data.get('key') or ''
+                ok, message = svc.validate_file_content(
+                    STATE.profile, key,
+                    content_hex=data.get('content_hex'),
+                    records_hex=data.get('records_hex'))
+                if not ok:
+                    return self._error(message, 400)
+                svc.set_file_content(STATE.profile, key,
+                                     content_hex=data.get('content_hex'),
+                                     records_hex=data.get('records_hex'))
+                STATE.diff = None
+                STATE.log(f'Offline edit applied to {key} (not written to a card)')
+                return self._json({
+                    'ok': True,
+                    'key': key,
+                    'message': message,
+                    'edited': True,
+                    'edited_keys': sorted(getattr(STATE.profile, 'edited_keys', set()) or set()),
+                    'profile': _profile_summary(STATE.profile),
+                })
             if route == '/api/pysim':
                 svc.set_pysim_path(data.get('path') or None)
                 return self._json(svc.environment_status())

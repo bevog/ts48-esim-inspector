@@ -23,6 +23,7 @@ try:
     from .euicc import euicc_rows
     from .exporters import SecretLeakError
     from .security import redact_file_for_display
+    from .uicc_names import is_sensitive_key
 except ImportError:
     import app_service as svc
     from card_reader import inventory_rows
@@ -30,6 +31,7 @@ except ImportError:
     from euicc import euicc_rows
     from exporters import SecretLeakError
     from security import redact_file_for_display
+    from uicc_names import is_sensitive_key
 
 APP_TITLE = 'TS.48 eSIM Profile Inspector'
 FILE_TYPES = [('Dumps and packages', '*.json *.txt *.hex *.der *.upp *.bin *.zip'), ('All files', '*.*')]
@@ -327,13 +329,40 @@ class InspectorGUI:
         ttk.Label(bar, text='Filter').pack(side=tk.LEFT)
         self.files_filter = tk.StringVar()
         self.files_filter.trace_add('write', lambda *_: self._render_files())
-        ttk.Entry(bar, textvariable=self.files_filter, width=30).pack(side=tk.LEFT, padx=4)
+        ttk.Entry(bar, textvariable=self.files_filter, width=36).pack(side=tk.LEFT, padx=4)
+        ttk.Button(bar, text='Clear', width=6, command=lambda: self.files_filter.set('')).pack(side=tk.LEFT)
         self.show_missing = tk.BooleanVar()
-        ttk.Checkbutton(bar, text='Also list files that were not on the card', variable=self.show_missing,
-                        command=self._render_files).pack(side=tk.LEFT, padx=8)
-        self.files_tree = self._tree(tab, ('Path', 'Name', 'Structure', 'Size', 'Status', 'SW', 'Content'), (210, 140, 100, 90, 100, 60, 380))
+        ttk.Checkbutton(bar, text='Show missing', variable=self.show_missing,
+                        command=self._render_files).pack(side=tk.LEFT, padx=(8, 0))
+        self.editable_only = tk.BooleanVar()
+        ttk.Checkbutton(bar, text='Editable only', variable=self.editable_only,
+                        command=self._render_files).pack(side=tk.LEFT, padx=(8, 0))
+        self.files_count = tk.StringVar(value='')
+        ttk.Label(bar, textvariable=self.files_count, style='Small.TLabel').pack(side=tk.RIGHT)
+        self.edit_banner = ttk.Label(tab, text='', foreground='#8a4b08', wraplength=1000)
+        self.edit_banner.pack(anchor=tk.W, pady=(0, 2))
+        self.files_tree = self._tree(tab, ('Path', 'Name', 'Structure', 'Size', 'Status', 'SW', 'Content'),
+                                     (220, 140, 100, 90, 100, 60, 360), height=12)
+        self.files_tree.tag_configure('edited', background='#fff8e6')
+        self.files_tree.tag_configure('secret', foreground='#777777')
         self.files_tree.bind('<<TreeviewSelect>>', self._on_file_select)
         self.file_detail = self._detail_box(tab)
+        edit = ttk.LabelFrame(tab, text='Edit content (offline — not written to the card)', padding=6)
+        edit.pack(fill=tk.BOTH, expand=False, pady=(6, 0))
+        self.edit_key = tk.StringVar()
+        self.edit_hint = tk.StringVar(value='Select a non-secret file to edit its hex or records.')
+        self.edit_status = tk.StringVar(value='')
+        ttk.Label(edit, textvariable=self.edit_hint, style='Small.TLabel', wraplength=980).pack(anchor=tk.W)
+        self.edit_text = scrolledtext.ScrolledText(edit, height=6, wrap=tk.CHAR, font=('Consolas', 10))
+        self.edit_text.pack(fill=tk.BOTH, expand=True, pady=4)
+        self.edit_text.bind('<KeyRelease>', lambda _e: self._refresh_edit_status())
+        buttons = ttk.Frame(edit)
+        buttons.pack(fill=tk.X)
+        self.apply_edit_button = ttk.Button(buttons, text='Apply edit', command=self._apply_file_edit, state=tk.DISABLED)
+        self.apply_edit_button.pack(side=tk.LEFT)
+        self.save_json_button = ttk.Button(buttons, text='Save JSON', command=self._save_profile_json, state=tk.DISABLED)
+        self.save_json_button.pack(side=tk.LEFT, padx=6)
+        ttk.Label(buttons, textvariable=self.edit_status, style='Small.TLabel').pack(side=tk.LEFT, padx=8)
 
     def _build_apps_tab(self) -> None:
         tab = ttk.Frame(self.notebook, padding=4)
@@ -512,6 +541,7 @@ class InspectorGUI:
         for button in self.export_buttons:
             button.configure(state=tk.NORMAL if self.profile else tk.DISABLED)
         self.recompare_button.configure(state=tk.NORMAL if self.profile else tk.DISABLED)
+        self._update_edit_banner()
         if not self.profile:
             self.verdict.configure(text='No profile yet', foreground='#17202c')
             self.verdict_text.configure(text='Choose an interface and select "Read card and compare", or open a dump or SAIP package.')
@@ -600,17 +630,46 @@ class InspectorGUI:
 
     def _render_files(self) -> None:
         tree = self.files_tree
+        previous = list(tree.selection())
         tree.delete(*tree.get_children())
         if not self.profile:
+            self.files_count.set('')
             return
-        text = self.files_filter.get().lower()
+        text = self.files_filter.get().strip().lower()
+        edited = getattr(self.profile, 'edited_keys', set()) or set()
+        shown = 0
+        total = 0
+        first_iid = None
         for row in inventory_rows(self.profile):
+            key = row['Path']
+            total += 1
             if row['Status'] == 'missing' and not self.show_missing.get():
                 continue
-            if text and text not in f"{row['Path']} {row['Name']}".lower():
+            if self.editable_only.get() and not svc.is_editable(self.profile, key):
                 continue
-            tree.insert('', tk.END, iid=row['Path'] or None, values=(row['Path'], row['Name'], row['Structure'], row['Size'],
-                                                                     row['Status'], row['SW'], row['Content']))
+            haystack = f"{row['Path']} {row['Name']} {row.get('File_ID', '')} {row.get('Application', '')} {row['Structure']}".lower()
+            if text and text not in haystack:
+                continue
+            tags = []
+            if key in edited:
+                tags.append('edited')
+            if row['Content'] == '[REDACTED]':
+                tags.append('secret')
+            iid = key or None
+            tree.insert('', tk.END, iid=iid, values=(row['Path'], row['Name'], row['Structure'], row['Size'],
+                                                     row['Status'], row['SW'], row['Content']), tags=tuple(tags))
+            if first_iid is None and iid:
+                first_iid = iid
+            shown += 1
+        self.files_count.set(f'Showing {shown} of {total}')
+        restore = [iid for iid in previous if iid and tree.exists(iid)]
+        if restore:
+            tree.selection_set(restore)
+            tree.see(restore[0])
+        elif shown == 1 and first_iid:
+            tree.selection_set(first_iid)
+            tree.see(first_iid)
+            self._on_file_select()
 
     def _on_file_select(self, _event=None) -> None:
         selection = self.files_tree.selection()
@@ -639,6 +698,109 @@ class InspectorGUI:
             parts.append(('\nFCP\n', 'head'))
             parts += self._hex_parts(safe['fcp_hex'], [], 0)
         self._write_detail(self.file_detail, parts)
+        self._load_edit_pane(selection[0], record)
+
+    def _load_edit_pane(self, key: str, record: Dict[str, Any]) -> None:
+        self.edit_key.set(key)
+        self.edit_text.configure(state=tk.NORMAL)
+        self.edit_text.delete('1.0', tk.END)
+        info = svc.describe_edit_target(self.profile, key)
+        if not info.get('editable'):
+            self.edit_hint.set(f"{key}: {info.get('reason')}")
+            self.edit_status.set('')
+            self.apply_edit_button.configure(state=tk.DISABLED)
+            return
+        if info.get('mode') == 'records':
+            lines = record.get('records_hex') or []
+            self.edit_text.insert('1.0', '\n'.join(lines))
+            size = info.get('record_size') or 0
+            self.edit_hint.set(
+                f"{key} ({info.get('name') or 'file'}): one hex record per line"
+                + (f', {size} bytes each' if size else '')
+                + '. Apply keeps changes in memory only.')
+        else:
+            self.edit_text.insert('1.0', record.get('content_hex') or '')
+            self.edit_hint.set(
+                f"{key} ({info.get('name') or 'file'}): single hex string. Apply keeps changes in memory only.")
+        self.apply_edit_button.configure(state=tk.NORMAL)
+        self._refresh_edit_status()
+
+    def _edit_payload(self) -> Dict[str, Any]:
+        key = self.edit_key.get().strip()
+        raw = self.edit_text.get('1.0', tk.END).strip()
+        info = svc.describe_edit_target(self.profile, key) if self.profile and key else {}
+        if info.get('mode') == 'records':
+            return {'key': key, 'records_hex': [line.strip() for line in raw.splitlines() if line.strip()]}
+        return {'key': key, 'content_hex': raw}
+
+    def _refresh_edit_status(self) -> None:
+        if not self.profile or not self.edit_key.get().strip() or self.apply_edit_button['state'] == tk.DISABLED:
+            return
+        payload = self._edit_payload()
+        ok, message = svc.validate_file_content(
+            self.profile, payload['key'],
+            content_hex=payload.get('content_hex'),
+            records_hex=payload.get('records_hex'))
+        self.edit_status.set(('OK — ' if ok else 'Invalid — ') + message)
+
+    def _apply_file_edit(self) -> None:
+        if not self.profile:
+            return
+        payload = self._edit_payload()
+        key = payload.get('key') or ''
+        if not key:
+            return
+        ok, message = svc.validate_file_content(
+            self.profile, key,
+            content_hex=payload.get('content_hex'),
+            records_hex=payload.get('records_hex'))
+        if not ok:
+            messagebox.showerror(APP_TITLE, message)
+            self.edit_status.set('Invalid — ' + message)
+            return
+        try:
+            svc.set_file_content(self.profile, key,
+                                 content_hex=payload.get('content_hex'),
+                                 records_hex=payload.get('records_hex'))
+        except Exception as exc:
+            messagebox.showerror(APP_TITLE, str(exc))
+            return
+        self.diff = None
+        self._render_all()
+        self.status.set(f'Updated {key} ({message}; offline — not written to the card)')
+        if self.files_tree.exists(key):
+            self.files_tree.selection_set(key)
+            self.files_tree.see(key)
+            self._on_file_select()
+
+    def _save_profile_json(self) -> None:
+        if not self.profile:
+            return
+        path = filedialog.asksaveasfilename(
+            title='Save profile JSON', defaultextension='.json',
+            initialfile=f"profile-{time.strftime('%Y%m%d-%H%M%S')}.json",
+            filetypes=[('JSON profile', '*.json'), ('All files', '*.*')])
+        if not path:
+            return
+        try:
+            written = svc.save_profile_json(self.profile, path)
+            messagebox.showinfo(APP_TITLE, f'Saved {written}\n(JSON only; not written to a card)')
+        except Exception as exc:
+            messagebox.showerror(APP_TITLE, str(exc))
+
+    def _update_edit_banner(self) -> None:
+        dirty = bool(self.profile and getattr(self.profile, 'edited', False))
+        edited = sorted(getattr(self.profile, 'edited_keys', set()) or set()) if self.profile else []
+        if dirty:
+            sample = ', '.join(edited[:4]) + ('…' if len(edited) > 4 else '')
+            self.edit_banner.configure(
+                text=(f'Offline edits pending ({len(edited)} file'
+                      f"{'s' if len(edited) != 1 else ''}"
+                      f"{': ' + sample if sample else ''}). "
+                      'In memory only — use Save JSON. Not written to the card.'))
+        else:
+            self.edit_banner.configure(text='')
+        self.save_json_button.configure(state=tk.NORMAL if self.profile else tk.DISABLED)
 
     def _render_apps(self) -> None:
         for tree in (self.apps_tree, self.secrets_tree):

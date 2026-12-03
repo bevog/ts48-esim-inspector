@@ -6,16 +6,22 @@
 
 ## Table of Contents
 
-1. [Quick Start Guide](#quick-start-guide)
-2. [What This App Does](#1-what-the-app-is-for)
-3. [Installation](#2-installation)
-4. [Reading Interfaces](#4-reading-interfaces)
-5. [Understanding Comparisons](#7-how-the-comparison-works)
-6. [Exporting Results](#8-exporting-results)
-7. [Command Line Usage](#10-command-line)
-8. [Troubleshooting](#11-troubleshooting)
-9. [FAQ](#12-frequently-asked-questions)
-10. [Appendices](#appendix-a-status-words-seen-in-the-log)
+1. [Quick Start Guide](#quick-start-guide) · [Common use cases](#common-use-cases-at-a-glance)
+2. [What the app is for](#1-what-the-app-is-for) — features, reference data
+3. [Installation](#2-installation) — portable package or from source
+4. [Quick start: read a card](#3-quick-start-read-a-card-and-compare)
+5. [Reading interfaces](#4-reading-interfaces) — PC/SC, AT, SPI/I2C, plug-in, PIN, dumps
+6. [What the app scans](#5-what-the-app-scans)
+7. [The GUI](#6-the-gui) · [Workflows](#65-common-workflows)
+8. [How comparison works](#7-how-the-comparison-works) — rules, marks, verdicts
+9. [Exporting results](#8-exporting-results)
+10. [Security and redaction](#9-security-and-redaction) · [Best practices](#95-best-practices-for-security) · [Tips](#96-tips-and-tricks)
+11. [Command line](#10-command-line)
+12. [Troubleshooting](#11-troubleshooting)
+13. [FAQ](#12-frequently-asked-questions)
+14. Appendices: [A Status words](#appendix-a-status-words-seen-in-the-log) · [B JSON dump](#appendix-b-json-dump-format) · [C Glossary](#appendix-c-comprehensive-glossary) · [D Case studies](#appendix-d-case-studies--examples) · [E Quick cards](#appendix-e-quick-reference-cards) · [F File IDs](#appendix-f-file-id-quick-reference) · [G Flowcharts](#appendix-g-troubleshooting-flowcharts)
+
+Also see [QUICKSTART.md](../QUICKSTART.md), [TESTING.md](../TESTING.md), and [PROJECT_SUMMARY.md](../PROJECT_SUMMARY.md).
 
 ---
 
@@ -701,7 +707,20 @@ Choose **Open a file** (or `--input` on the command line):
 | Other AIDs in EF_DIR | Listed with their label; not walked |
 | eUICC | EID, EUICCInfo1 (SVN, CI keys), EUICCInfo2 (versions, capabilities, free memory, category), installed profiles (ICCID, state, class, name), default SM-DP+ and root SM-DS addresses |
 
-Secret files (EF_Keys 6F08, EF_KeysPS 6F09, EF_EPSNSC 6FE4, EF_Kc, EF_KcGPRS, 5G security context files) are read so they can be compared, but their content is never shown or exported (section 9).
+### 5.1 Scan depth reminder
+
+| Depth | Behaviour |
+|---|---|
+| **Known files** | TS.48 reference files plus the 3GPP/ETSI catalog. Faster. |
+| **Full discovery** | Also probes file ID ranges in each DF so files outside the catalog appear. Needed for fewer `?` marks and for MATCH against a complete baseline. |
+
+See [section 4.5](#45-what-happens-during-a-read) for the APDU sequence and timing.
+
+### 5.2 Secrets
+
+Secret files (EF_Keys 6F08, EF_KeysPS 6F09, EF_EPSNSC 6FE4, EF_Kc, EF_KcGPRS, 5G security context files) are read so they can be compared, but their content is never shown or exported ([section 9](#9-security-and-redaction)).
+
+File ID cheat sheet: [Appendix F](#appendix-f-file-id-quick-reference).
 
 ---
 
@@ -761,21 +780,17 @@ The browser GUI is served by the app on `127.0.0.1:48148` and is reachable only 
 
 #### Power User Tips
 
-**Keyboard Shortcuts (varies by platform):**
-- **Ctrl+F / Cmd+F** — Search within comparison results (browser GUI)
-- **Ctrl+C / Cmd+C** — Copy selected file content
-- **Escape** — Cancel current operation
+**Browser GUI:** Escape closes the detail drawer. Use the on-screen **Cancel** button to stop a running scan (desktop and browser).
 
 **Workflow Optimization:**
-1. **Use "Compare again"** — Re-run comparison with different baseline without re-reading card
-2. **Filter early** — Use "Differences only" checkbox to focus on issues
-3. **Export multiple formats** — Generate both Excel (analysis) and Word (reports) simultaneously
-4. **Save JSON exports** — Use as baselines for future comparisons
+1. **Use "Compare again"** — Re-run comparison with another baseline without reading the card again
+2. **Filter early** — Tick **Differences only** to focus on issues
+3. **Export several formats** — For example Excel (analysis) and Word (formal report) from the same run
+4. **Save JSON exports** — Re-open them later or use them as baselines
 
 **Progress Monitoring:**
-- Watch **progress bar** for overall completion
-- Check **Log tab** for detailed command-by-command progress
-- Monitor **status messages** for current operation
+- Watch the progress line for the current step
+- Use the **Log** tab for command-by-command detail
 
 ---
 
@@ -1525,20 +1540,89 @@ Each file in the comparison receives a **mark** indicating its status:
 
 ---
 
+## 7.7 Offline content editing
+
+You can change the **hex or record content** of existing non-secret files in a loaded profile, then save JSON and compare again. This is **offline only**: nothing is written to the card.
+
+**Desktop / browser GUI**
+
+1. Load a card scan, dump, or package.
+2. Open the **Files** tab (or open a file in the browser drawer).
+3. Use **Filter**, **Editable only**, and the match count to navigate large inventories; edited rows are highlighted and a banner lists pending offline edits.
+4. Edit hex (transparent) or one record per line (linear/cyclic). Live validation shows OK / Invalid before you apply.
+5. **Apply edit**, then **Save JSON** / Export JSON.
+6. Use **Compare again** if you need a new verdict.
+
+Secret files stay redacted and cannot be edited. Directories cannot be edited. SAIP `.der` output is not rewritten in v1 — save as JSON.
+
+**CLI**
+
+```cmd
+python -m src.cli edit --input scan.json --key ADF.USIM/6F3E --hex FFFF -o edited.json
+python -m src.cli edit --input scan.json --patch edits.json -o edited.json
+python -m src.cli edit --input scan.json --patch edits.json -o edited.json --dry-run
+python -m src.cli edit-batch --dir ./profiles --glob "*.json" --patch edits.json --out-dir ./out
+python -m src.cli edit-batch --dir ./profiles --recursive --patch edits.json --out-dir ./out --dry-run
+```
+
+Patch format:
+
+```json
+{
+  "format": "esim-profile-inspector/edits/1",
+  "edits": [
+    { "key": "ADF.USIM/6F3E", "content_hex": "FFFF" },
+    { "key": "ADF.USIM/6FC5", "records_hex": ["FF…", "FF…"] }
+  ]
+}
+```
+
+`edit-batch` never overwrites inputs; it writes only under `--out-dir` (preserving relative paths with `--recursive`). `--dry-run` validates without writing. Failed keys are listed in the summary. Design details: [spec](superpowers/specs/2026-11-30-profile-content-editor-design.md).
+
+---
+
 ## 8. Exporting results
 
 Exports contain the verdict and reasons, the counts per mark, the critical TS.48 files, every compared file with its mark, the applications, the secret elements (match / mismatch / not provided only), the eUICC information and the file inventory. Without a comparison, the export is an inventory.
 
-| Format | Contents |
-|---|---|
-| Markdown (.md) | Sections for each part, tables with the marks, differing bytes in **bold** |
-| JSON (.json) | Everything, machine-readable. It also contains the profile as a saved scan, so it can be opened again or used as a baseline. |
-| Excel (.xlsx) | Sheets: Summary, Differences (differing bytes in red), All files, Critical files, Applications, Baseline fit, Secrets, Legend, eUICC, Inventory |
-| CSV (.csv) | `name.csv` (comparison), `name_summary.csv`, `name_inventory.csv`; the browser GUI downloads them as one zip |
-| Word (.docx) | A report with the verdict, summary, baseline fit, critical files, applications, the difference table (differing bytes in red), secrets, all files, legend, eUICC and inventory |
-| PowerPoint (.pptx) | Slides: verdict, critical files, applications and ISIM status, top differences, eUICC |
+| Format | Contents | Best for |
+|---|---|---|
+| Markdown (.md) | Sections for each part, tables with the marks, differing bytes in **bold** | Docs, diffs, tickets |
+| JSON (.json) | Full machine-readable report; includes the profile as a saved scan | Automation, re-import as baseline |
+| Excel (.xlsx) | Sheets: Summary, Differences (differing bytes in red), All files, Critical files, Applications, Baseline fit, Secrets, Legend, eUICC, Inventory | Analysis and filtering |
+| CSV (.csv) | `name.csv` (comparison), `name_summary.csv`, `name_inventory.csv`; browser GUI downloads them as one zip | Spreadsheets / scripts |
+| Word (.docx) | Formal report with tables and red highlights | Stakeholder / certification packs |
+| PowerPoint (.pptx) | Slides: verdict, critical files, applications and ISIM status, top differences, eUICC | Short briefings |
 
-Every export passes the redaction rules in section 9. As a last check, the app scans each written file for the content of the secret files it read; if any is found, the file is deleted and the export fails with an error.
+### 8.1 Choosing a format
+
+- Need a baseline later → export **JSON** (open it again or pass with `--baseline file`).
+- Need to filter and sort differences → **Excel**.
+- Need a signed PDF later → **Word**, then convert outside the app.
+- CI that only cares about exit code → still write **JSON** so failures are inspectable.
+
+CLI tip: pass `-o` more than once to write several formats from one run.
+
+### 8.2 JSON shape (for scripts)
+
+Top-level keys: `app`, `generated`, `title`, `comparison`, `profile`.
+
+When a comparison was run, `comparison` includes:
+
+| Field | Meaning |
+|---|---|
+| `verdict` | `MATCH` / `DIFFERS` / `INCOMPLETE EVIDENCE` |
+| `reasons` | Why the verdict is not MATCH |
+| `counts` | Map of mark → count (`=`, `≠`, `−`, …) |
+| `rows` | Per-file rows (`key`, `mark`, `expected`, `actual`, …) |
+| `applications` | List of application entries (`application`, `mark`, `status`, `channel`, …) |
+| `secrets` | Secret elements as match / mismatch / not provided only |
+
+Example: `jq -r '.comparison.verdict' report.json`
+
+### 8.3 Redaction
+
+Every export passes the redaction rules in [section 9](#9-security-and-redaction). As a last check, the app scans each written file for the content of the secret files it read; if any is found, the file is deleted and the export fails with an error.
 
 ---
 
@@ -1736,25 +1820,25 @@ with open('custom_baseline.json', 'w') as f:
 
 **Programmatic Analysis:**
 ```python
-# Analyze JSON export programmatically
+# Analyze a JSON export (schema: comparison.verdict, comparison.counts, comparison.rows)
 import json
 
 def analyze_comparison(json_file):
     with open(json_file) as f:
         data = json.load(f)
-    
-    verdict = data.get('verdict', 'UNKNOWN')
-    marks = data.get('mark_counts', {})
-    
-    print(f"Verdict: {verdict}")
-    print(f"Differs: {marks.get('differs', 0)}")
-    print(f"Missing: {marks.get('missing', 0)}")
-    
-    # Find all missing critical files
-    critical = ['6F3E', '6F3F', '6FC5', '6FC6']
-    for file in data.get('comparison', []):
-        if file['file_id'] in critical and file['mark'] == '-':
-            print(f"CRITICAL MISSING: {file['path']}")
+
+    comparison = data.get('comparison') or {}
+    counts = comparison.get('counts') or {}
+    print(f"Verdict: {comparison.get('verdict', 'UNKNOWN')}")
+    print(f"Differs (≠): {counts.get('≠', 0)}")
+    print(f"Missing (−): {counts.get('−', 0)}")
+
+    critical_keys = {
+        'ADF.USIM/6F3E', 'ADF.USIM/6F3F', 'ADF.USIM/6FC5', 'ADF.USIM/6FC6',
+    }
+    for row in comparison.get('rows') or []:
+        if row.get('key') in critical_keys and row.get('mark') == '−':
+            print(f"CRITICAL MISSING: {row['key']}")
 
 analyze_comparison('report.json')
 ```
@@ -1861,8 +1945,9 @@ def log_validation(db_path, profile_id, verdict, json_report):
     
     with open(json_report) as f:
         data = json.load(f)
-    
-    marks = data.get('mark_counts', {})
+
+    comparison = data.get('comparison') or {}
+    counts = comparison.get('counts') or {}
     
     c.execute('''
         INSERT INTO validations 
@@ -1871,9 +1956,9 @@ def log_validation(db_path, profile_id, verdict, json_report):
     ''', (
         datetime.now().isoformat(),
         profile_id,
-        data.get('verdict'),
-        marks.get('differs', 0),
-        marks.get('missing', 0),
+        comparison.get('verdict'),
+        counts.get('≠', 0),
+        counts.get('−', 0),
         json.dumps(data)
     ))
     
@@ -1883,18 +1968,6 @@ def log_validation(db_path, profile_id, verdict, json_report):
 # Usage
 log_validation('validation_history.db', 'PROFILE_001', 'MATCH', 'report.json')
 ```
-
-### Keyboard Shortcuts Reference
-
-| Action | Desktop GUI | Browser GUI |
-|---|---|---|
-| **Search files** | Ctrl+F | Ctrl+F |
-| **Copy selection** | Ctrl+C | Ctrl+C |
-| **Export** | Ctrl+E | Ctrl+E (some browsers) |
-| **Cancel operation** | Escape | Escape |
-| **Refresh reader list** | F5 | F5 |
-| **Switch tabs** | Ctrl+Tab | Ctrl+Tab |
-| **Open help** | F1 | F1 |
 
 ### File Organization Best Practices
 
@@ -2122,17 +2195,17 @@ validate_profile:
         --baseline-file refs/ts48_baseline.json \
         -o validation_report.json
       
-      # Parse result
-      verdict=$(jq -r '.verdict' validation_report.json)
+      # Parse result (JSON export nests the verdict under .comparison)
+      verdict=$(jq -r '.comparison.verdict // empty' validation_report.json)
       
       if [ "$verdict" = "MATCH" ]; then
-        echo "✓ Profile validation: MATCH"
+        echo "Profile validation: MATCH"
         exit 0
       elif [ "$verdict" = "INCOMPLETE EVIDENCE" ]; then
-        echo "⚠ Profile validation: INCOMPLETE EVIDENCE"
+        echo "Profile validation: INCOMPLETE EVIDENCE"
         exit 0  # Still pass CI
       else
-        echo "✗ Profile validation: $verdict"
+        echo "Profile validation: ${verdict:-ERROR}"
         exit 1
       fi
   artifacts:
@@ -2162,10 +2235,10 @@ for variant in "BER-TLV" "NoBER-TLV" "BER-TLV-RAM" "NoBER-TLV-RAM"; do
         -o "comparison_${variant}.json" \
         --no-summary
     
-    # Extract verdict
-    verdict=$(jq -r '.verdict' "comparison_${variant}.json")
-    differs=$(jq -r '.mark_counts.differs // 0' "comparison_${variant}.json")
-    missing=$(jq -r '.mark_counts.missing // 0' "comparison_${variant}.json")
+    # Extract verdict (JSON schema: .comparison.verdict / .comparison.counts)
+    verdict=$(jq -r '.comparison.verdict // empty' "comparison_${variant}.json")
+    differs=$(jq -r '.comparison.counts["≠"] // 0' "comparison_${variant}.json")
+    missing=$(jq -r '.comparison.counts["−"] // 0' "comparison_${variant}.json")
     
     echo "Verdict: $verdict"
     echo "Differs: $differs, Missing: $missing"
@@ -2298,10 +2371,10 @@ echo "All readers processed"
 REPORT="report.json"
 
 # Extract key metrics
-VERDICT=$(jq -r '.verdict' "$REPORT")
-DIFFERS=$(jq -r '.mark_counts.differs // 0' "$REPORT")
-MISSING=$(jq -r '.mark_counts.missing // 0' "$REPORT")
-MATCH=$(jq -r '.mark_counts.match // 0' "$REPORT")
+VERDICT=$(jq -r '.comparison.verdict // empty' "$REPORT")
+MATCH=$(jq -r '.comparison.counts["="] // 0' "$REPORT")
+DIFFERS=$(jq -r '.comparison.counts["≠"] // 0' "$REPORT")
+MISSING=$(jq -r '.comparison.counts["−"] // 0' "$REPORT")
 
 echo "Report Analysis:"
 echo "  Verdict: $VERDICT"
@@ -2309,26 +2382,22 @@ echo "  Match: $MATCH files"
 echo "  Differs: $DIFFERS files"
 echo "  Missing: $MISSING files"
 
-# Find critical file issues
+# Critical file rows (keys look like ADF.USIM/6F3E)
 echo ""
 echo "Critical File Status:"
-jq -r '.comparison[] | select(.file_id == "6F3E" or .file_id == "6F3F" or .file_id == "6FC5" or .file_id == "6FC6") | "\(.path): \(.mark)"' "$REPORT"
+jq -r '.comparison.rows[] | select(.key == "ADF.USIM/6F3E" or .key == "ADF.USIM/6F3F" or .key == "ADF.USIM/6FC5" or .key == "ADF.USIM/6FC6") | "\(.key): \(.mark)"' "$REPORT"
 
-# Check ISIM status
+# Applications is a list of objects with .application, .channel, .status, .mark
 echo ""
 echo "ISIM Status:"
-jq -r '.applications.ISIM | "Listed in EF_DIR: \(.listed_in_dir // "N/A") | Channel: \(.channel // "N/A") | Status: \(.status // "N/A")"' "$REPORT"
+jq -r '.comparison.applications[] | select(.application == "ISIM") | "AID: \(.actual_aid // "N/A") | Channel: \(.channel // "N/A") | Status: \(.status // "N/A") | Mark: \(.mark)"' "$REPORT"
 ```
 
 ### 10.4 Environment Variables
 
-The app respects these environment variables:
-
 | Variable | Purpose | Example |
 |---|---|---|
-| `PYSIM_PATH` | pySim location | `export PYSIM_PATH=/opt/pysim` |
-| `TS48_INSPECTOR_DEBUG` | Enable debug logging | `export TS48_INSPECTOR_DEBUG=1` |
-| `NO_COLOR` | Disable colored output | `export NO_COLOR=1` |
+| `PYSIM_PATH` | Directory that contains a pySim checkout (same as `--pysim-path`) | `export PYSIM_PATH=/opt/pysim` |
 
 ### 10.5 Exit Codes Reference
 
