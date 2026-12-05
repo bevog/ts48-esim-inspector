@@ -6,6 +6,7 @@ dump/package), compare with TS.48 v7 or another profile, inspect files with the
 difference marks, and export the result. All card access is read-only.
 """
 
+import os
 import queue
 import sys
 import threading
@@ -63,6 +64,7 @@ class InspectorGUI:
         style.configure('Small.TLabel', foreground='#5d6b7e')
 
         self.status = tk.StringVar(value='Ready. Card access is read-only.')
+        self._build_menubar()
         ttk.Label(root, textvariable=self.status, relief=tk.SUNKEN, anchor=tk.W, padding=(6, 2)).pack(fill=tk.X, side=tk.BOTTOM)
         paned = ttk.PanedWindow(root, orient=tk.HORIZONTAL)
         paned.pack(fill=tk.BOTH, expand=True)
@@ -83,9 +85,142 @@ class InspectorGUI:
         paned.add(main, weight=1)
         self._build_sidebar(side)
         self._build_main(main)
-        self.status.set('Ready. Card access is read-only.')
+        self.status.set('Ready. Card access is read-only. Press F1 for Using help.')
+        self.root.bind('<F1>', lambda _e: self._show_using_menu())
         self.root.after(100, self._drain_events)
         self._render_all()
+
+    # ------------------------------------------------------------ help / using
+    def _build_menubar(self) -> None:
+        try:
+            from .help_topics import HELP_TOPICS, about_text
+            from .paths import find_user_manual
+        except ImportError:
+            from help_topics import HELP_TOPICS, about_text
+            from paths import find_user_manual
+
+        self._help_topics = HELP_TOPICS
+        self._about_text = about_text
+        self._find_user_manual = find_user_manual
+
+        menubar = tk.Menu(self.root)
+        using = tk.Menu(menubar, tearoff=0)
+        for topic in HELP_TOPICS:
+            using.add_command(
+                label=topic['title'],
+                command=lambda topic_id=topic['id']: self._show_help_topic(topic_id),
+            )
+        using.add_separator()
+        using.add_command(label='Open User Manual…', command=self._open_user_manual)
+        using.add_command(label='Open User Manual in browser GUI…', command=self._open_manual_in_browser)
+        menubar.add_cascade(label='Using', menu=using)
+
+        help_menu = tk.Menu(menubar, tearoff=0)
+        help_menu.add_command(label='Using the Inspector\tF1', command=self._show_using_menu)
+        help_menu.add_command(label='User Manual…', command=self._open_user_manual)
+        help_menu.add_separator()
+        help_menu.add_command(label='About', command=self._show_about)
+        menubar.add_cascade(label='Help', menu=help_menu)
+        self.root.config(menu=menubar)
+
+    def _show_using_menu(self) -> None:
+        win = tk.Toplevel(self.root)
+        win.title('Using the Inspector')
+        win.geometry('720x520')
+        win.transient(self.root)
+        frame = ttk.Frame(win, padding=10)
+        frame.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(frame, text='Using the Inspector', font=('Segoe UI', 14, 'bold')).pack(anchor=tk.W)
+        ttk.Label(
+            frame,
+            text='Pick a topic for a short guide, or open the full User Manual.',
+            style='Small.TLabel',
+            wraplength=680,
+        ).pack(anchor=tk.W, pady=(0, 8))
+        body = ttk.PanedWindow(frame, orient=tk.HORIZONTAL)
+        body.pack(fill=tk.BOTH, expand=True)
+        left = ttk.Frame(body)
+        right = ttk.Frame(body)
+        body.add(left, weight=1)
+        body.add(right, weight=3)
+        listbox = tk.Listbox(left, exportselection=False, height=16)
+        listbox.pack(fill=tk.BOTH, expand=True)
+        for topic in self._help_topics:
+            listbox.insert(tk.END, topic['title'])
+        detail = scrolledtext.ScrolledText(right, wrap=tk.WORD, height=18, font=('Segoe UI', 10))
+        detail.pack(fill=tk.BOTH, expand=True)
+        detail.configure(state=tk.DISABLED)
+
+        def show_selected(_event=None) -> None:
+            selection = listbox.curselection()
+            if not selection:
+                return
+            topic = self._help_topics[selection[0]]
+            detail.configure(state=tk.NORMAL)
+            detail.delete('1.0', tk.END)
+            detail.insert(tk.END, f"{topic['title']}\n\n{topic['summary']}\n\n{topic['body']}\n")
+            detail.configure(state=tk.DISABLED)
+
+        listbox.bind('<<ListboxSelect>>', show_selected)
+        if self._help_topics:
+            listbox.selection_set(0)
+            show_selected()
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill=tk.X, pady=(8, 0))
+        ttk.Button(buttons, text='Open topic in User Manual', command=lambda: self._open_user_manual(
+            self._help_topics[listbox.curselection()[0]]['manual_anchor'] if listbox.curselection() else None
+        )).pack(side=tk.LEFT)
+        ttk.Button(buttons, text='Open full User Manual', command=self._open_user_manual).pack(side=tk.LEFT, padx=6)
+        ttk.Button(buttons, text='Close', command=win.destroy).pack(side=tk.RIGHT)
+
+    def _show_help_topic(self, topic_id: str) -> None:
+        topic = next((item for item in self._help_topics if item['id'] == topic_id), None)
+        if not topic:
+            return
+        messagebox.showinfo(topic['title'], f"{topic['summary']}\n\n{topic['body']}")
+
+    def _open_user_manual(self, anchor: Optional[str] = None) -> None:
+        if not isinstance(anchor, str):
+            anchor = None
+        path = self._find_user_manual()
+        if not path.is_file():
+            messagebox.showerror('User Manual', f'USER_MANUAL.md was not found.\nLooked for: {path}')
+            return
+        # Open the Markdown with the OS handler (works offline). Also try the
+        # browser GUI renderer when it is already running on the default port.
+        opened = False
+        try:
+            if sys.platform.startswith('win'):
+                os.startfile(str(path))  # type: ignore[attr-defined]
+            elif sys.platform == 'darwin':
+                import subprocess
+                subprocess.Popen(['open', str(path)])
+            else:
+                import subprocess
+                subprocess.Popen(['xdg-open', str(path)])
+            opened = True
+        except Exception:
+            try:
+                webbrowser.open(path.resolve().as_uri())
+                opened = True
+            except Exception as exc:
+                messagebox.showerror('User Manual', f'Could not open the manual:\n{exc}')
+                return
+        try:
+            self._open_manual_in_browser(anchor)
+        except Exception:
+            pass
+        if opened:
+            self.status.set(f'Opened User Manual ({path.name}).')
+
+    def _open_manual_in_browser(self, anchor: Optional[str] = None) -> None:
+        if not isinstance(anchor, str):
+            anchor = None
+        fragment = f'#{anchor}' if anchor else ''
+        webbrowser.open(f'http://127.0.0.1:48148/manual{fragment}')
+
+    def _show_about(self) -> None:
+        messagebox.showinfo('About', self._about_text())
 
     # ------------------------------------------------------------ sidebar
     def _build_sidebar(self, side: ttk.Frame) -> None:
