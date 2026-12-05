@@ -350,15 +350,15 @@ In the **"1 Source"** section:
 
 > **Recommendation:** Start with **Known files**. Use **Full discovery** if the report shows many `?` marks or you need comprehensive validation.
 
-#### Step 3: Optional - Enter PIN
+#### Step 3: Optional - Enter PIN1 / PIN2 / ADM
 
-If your profile has PIN-protected files:
+If your profile has PIN- or ADM-protected files (see §4.6):
 
-- Enter the **PIN** in the PIN field
-- PIN is sent only during the read, never stored or logged
-- Without PIN, protected files show as `🔒 access_denied`
+- Enter **PIN1**, **PIN2**, and/or **ADM** as needed; set **ADM key ref** when the profile uses a ref other than `0x0A`
+- Credentials are sent only in VERIFY during the read, never stored or logged; GUI fields clear when the scan starts
+- Without the required key, protected files show as `🔒 access_denied`
 
-> **⚠️ WARNING:** Each incorrect PIN counts as a failed attempt. Too many failures will block the PIN. Only enter PINs you're certain about.
+> **⚠️ WARNING:** Each incorrect attempt counts against that key's retry counter. Too many failures can block PIN or lock ADM. Only enter values you are certain about.
 
 #### Step 4: Configure Baseline
 
@@ -740,7 +740,7 @@ The desktop GUI and the browser GUI have the same layout and features.
 
 | Section | Controls |
 |---|---|
-| 1 Source | Read a card / Open a file; interface and its settings; scan depth; eUICC information on/off; PIN; or the dump/package file |
+| 1 Source | Read a card / Open a file; interface and its settings; scan depth; eUICC information on/off; optional PIN1 / PIN2 / ADM; or the dump/package file |
 | 2 Compare with | TS.48 v7 (variant: Auto, bundled summary, or an installed variant), another package/dump/saved scan (with an optional package name inside a zip), or no comparison (inventory only) |
 | Buttons | **Read card and compare** (or **Open file and compare**), **Cancel**, **Compare again** (re-run the comparison with another baseline without reading the card again) |
 | 3 Export | Markdown, JSON, Excel, CSV, Word, PowerPoint |
@@ -1975,7 +1975,10 @@ Run from the app folder as `python -m src.cli <command>`.
 | `--opt KEY=VALUE` | Interface-specific option | `--opt port=COM5` |
 | `--input FILE` | Read from dump/package | `--input profile.der` |
 | `--depth LEVEL` | `known` or `full` | `--depth full` |
-| `--pin PIN` | PIN for protected files | `--pin 1234` |
+| `--pin PIN` | PIN1 (4–8 digits) for protected files | `--pin 1234` |
+| `--pin2 PIN` | PIN2 (4–8 digits) | `--pin2 5678` |
+| `--adm KEY` | ADM key (16 hex digits or 4–8 digits) | `--adm 0123456789ABCDEF` |
+| `--adm-ref REF` | ADM VERIFY P2 (`0x0A`–`0x0E`, default `0x0A`) | `--adm-ref 0x0A` |
 | `--no-euicc` | Skip eUICC information | `--no-euicc` |
 | `--baseline TYPE` | `ts48`, `file`, or `none` | `--baseline file` |
 | `--baseline-file PATH` | Baseline package/dump/scan | `--baseline-file ref.json` |

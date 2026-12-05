@@ -275,8 +275,15 @@ async function run() {
       $$('#interface-options [data-opt]').forEach((input) => { options[input.dataset.opt] = input.value; });
       const body = { kind, options, baseline, depth: (document.querySelector('input[name=depth]:checked') || {}).value || 'catalog', include_euicc: $('#include-euicc').checked };
       const pinInput = $('#pin');
+      const pin2Input = $('#pin2');
+      const admInput = $('#adm');
       if (pinInput.value) body.pin = pinInput.value;
+      if (pin2Input.value) body.pin2 = pin2Input.value;
+      if (admInput.value) body.adm = admInput.value;
+      body.adm_ref = $('#adm-ref').value || '0x0A';
       pinInput.value = '';
+      pin2Input.value = '';
+      admInput.value = '';
       const fileInput = document.querySelector('#interface-options [data-opt-file]');
       if (fileInput) {
         body.upload = await upload(fileInput);

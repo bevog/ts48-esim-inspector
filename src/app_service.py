@@ -8,7 +8,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 try:
     from . import baseline as baselines
-    from .card_reader import SCAN_DEPTHS, read_from_interface
+    from .card_reader import SCAN_DEPTHS, CardAuth, normalize_auth, read_from_interface
     from .diff import DiffResult, compare, fit_variants
     from .exporters import FORMATS, Report, export
     from .profile_reader import ProfileData, detect_format_and_read
@@ -17,7 +17,7 @@ try:
     from .transports import INTERFACES, list_devices
 except ImportError:
     import baseline as baselines
-    from card_reader import SCAN_DEPTHS, read_from_interface
+    from card_reader import SCAN_DEPTHS, CardAuth, normalize_auth, read_from_interface
     from diff import DiffResult, compare, fit_variants
     from exporters import FORMATS, Report, export
     from profile_reader import ProfileData, detect_format_and_read
@@ -100,12 +100,15 @@ def clean_options(kind: str, options: Optional[Dict[str, Any]]) -> Dict[str, Any
 def scan(kind: str, options: Optional[Dict[str, Any]] = None, pin: Optional[str] = None,
          depth: str = 'catalog', include_euicc: bool = True,
          progress: Optional[Callable[[str], None]] = None,
-         should_stop: Optional[Callable[[], bool]] = None) -> ProfileData:
+         should_stop: Optional[Callable[[], bool]] = None,
+         pin2: Optional[str] = None, adm: Optional[str] = None,
+         adm_ref: Optional[Any] = None, auth: Optional[CardAuth] = None) -> ProfileData:
     if kind not in INTERFACES:
         raise ValueError(f'Unknown interface: {kind}')
     if depth not in SCAN_DEPTHS:
         raise ValueError(f'Unknown scan depth: {depth}')
-    return read_from_interface(kind, clean_options(kind, options), pin=pin or None, progress=progress,
+    credentials = normalize_auth(pin=pin, pin2=pin2, adm=adm, adm_ref=adm_ref, auth=auth)
+    return read_from_interface(kind, clean_options(kind, options), auth=credentials, progress=progress,
                                depth=depth, include_euicc=include_euicc, should_stop=should_stop)
 
 

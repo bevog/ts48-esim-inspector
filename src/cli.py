@@ -51,7 +51,12 @@ _source_options = [
                  help='Read a card through this interface'),
     click.option('--opt', 'opts', multiple=True, metavar='NAME=VALUE',
                  help='Interface setting, repeatable (for example --opt port=COM5 --opt at_mode=crsm)'),
-    click.option('--pin', default=None, help='Optional PIN, used only for VERIFY. Never printed or stored.'),
+    click.option('--pin', default=None, help='Optional PIN1 (4–8 digits) for VERIFY. Never printed or stored.'),
+    click.option('--pin2', default=None, help='Optional PIN2 (4–8 digits) for VERIFY. Never printed or stored.'),
+    click.option('--adm', default=None,
+                 help='Optional ADM key (16 hex digits or 4–8 digits) for VERIFY. Never printed or stored.'),
+    click.option('--adm-ref', default='0x0A', show_default=True,
+                 help='ADM VERIFY key reference: 0x0A..0x0E'),
     click.option('--depth', type=click.Choice(list(svc.SCAN_DEPTHS)), default='catalog', show_default=True,
                  help='catalog: known files. full: probe every file ID.'),
     click.option('--no-euicc', is_flag=True, help='Skip the eUICC (ISD-R) information reads'),
@@ -65,7 +70,8 @@ def source_options(func):
     return func
 
 
-def _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path):
+def _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path,
+                  pin2=None, adm=None, adm_ref='0x0A'):
     if pysim_path:
         svc.set_pysim_path(pysim_path)
     if reader and not interface:
@@ -77,8 +83,8 @@ def _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, 
         if interface == 'simulated' and input_path and 'source' not in options:
             options['source'] = input_path
         click.echo(f'Reading the card through {svc.INTERFACES[interface]} ({svc.SCAN_DEPTHS[depth]})...')
-        profile = svc.scan(interface, options, pin=pin, depth=depth, include_euicc=not no_euicc,
-                           progress=lambda message: None)
+        profile = svc.scan(interface, options, pin=pin, pin2=pin2, adm=adm, adm_ref=adm_ref,
+                           depth=depth, include_euicc=not no_euicc, progress=lambda message: None)
     elif input_path:
         click.echo(f'Reading {input_path}...')
         profile = svc.load_file(input_path)
@@ -145,14 +151,15 @@ def _export(profile, diff, outputs):
 @click.option('--output', '-o', 'outputs', multiple=True,
               help='Report file, repeatable. Format from the suffix: .md .json .xlsx .csv .docx .pptx')
 @click.option('--no-summary', is_flag=True, help='Do not print the result')
-def validate(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path,
-             baseline, variant, baseline_file, member, outputs, no_summary):
+def validate(input_path, reader, reader_name, interface, opts, pin, pin2, adm, adm_ref, depth, no_euicc,
+             pysim_path, baseline, variant, baseline_file, member, outputs, no_summary):
     """Read a profile and compare it with TS.48 v7 or another baseline.
 
     Exit code: 0 match, 1 differs, 2 incomplete evidence, 3 error.
     """
     try:
-        profile = _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path)
+        profile = _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path,
+                                pin2=pin2, adm=adm, adm_ref=adm_ref)
         if baseline == 'file' and not baseline_file:
             raise click.UsageError('--baseline file needs --baseline-file')
         diff = svc.run_compare(profile, baseline, variant=variant, path=baseline_file, member=member)
@@ -189,9 +196,11 @@ def compare(baseline_path, profile_path, outputs, pysim_path):
 @source_options
 @click.option('--output', '-o', 'outputs', multiple=True, required=True,
               help='Inventory file, repeatable. Save as .json to re-import it later as a dump or baseline.')
-def scan(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path, outputs):
+def scan(input_path, reader, reader_name, interface, opts, pin, pin2, adm, adm_ref, depth, no_euicc,
+         pysim_path, outputs):
     """Read every file and the eUICC information without comparing."""
-    profile = _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path)
+    profile = _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path,
+                            pin2=pin2, adm=adm, adm_ref=adm_ref)
     if profile.euicc:
         for field, value in euicc_rows(profile.euicc):
             click.echo(f'  {field}: {value}')
