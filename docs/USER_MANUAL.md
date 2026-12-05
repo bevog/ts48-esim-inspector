@@ -627,51 +627,76 @@ For each file, the app takes the structure, size, record size and record count f
 
 A file that answers SELECT with 6A82 is **missing**. A file that exists but refuses READ is **access_denied**. Neither is ever filled in.
 
-### 4.6 PIN Handling
+### 4.6 PIN and ADM protected content
 
-Most profile files are readable without authentication, but some profiles protect sensitive files with **PIN1**.
+Most profile files are readable without authentication. Some profiles protect files with **PIN1**, **PIN2**, or an **ADM** (administrative) key. The inspector can send a read-only **VERIFY** for each of these so protected content can be read and compared. It never changes, unblocks, enables or disables a PIN or ADM key.
 
-#### How PIN Works
+#### Credentials you can supply
 
-**When you enter a PIN:**
+| Credential | Typical use | Format | VERIFY key reference (P2) |
+|---|---|---|---|
+| **PIN1** | Application / CHV1 protected EFs | 4–8 decimal digits | `0x01` |
+| **PIN2** | Second application PIN on some profiles | 4–8 decimal digits | `0x02` |
+| **ADM** | Administrative access on some operator/test profiles | 8-byte key as **16 hex digits**, or 4–8 decimal digits | Default `0x0A` (ADM1); optional `0x0B`–`0x0E` |
 
-1. ✓ Sent once per application channel via VERIFY command
-2. ✓ Unlocks read access to protected files
-3. ✓ **Automatically cleared** from form when read starts
-4. ✓ **Never stored** in any output (logs, exports, saved scans)
-5. ✓ Command logs show `(data hidden)` for VERIFY commands
+Leave any field empty if that key is not needed. Wrong values waste retries; see the warning below.
 
-**Without PIN:**
+#### How verification works
+
+**When you enter credentials:**
+
+1. ✓ After MF is selected, any supplied keys are verified on the basic channel (for MF-level protected files)
+2. ✓ After each ADF (USIM / ISIM / CSIM) is selected, the same keys are verified on that channel
+3. ✓ Each key reference is verified at most once per channel
+4. ✓ Form fields are **cleared** when the read starts
+5. ✓ Command logs show `(data hidden)` for every VERIFY; values are **never** written to logs, exports or saved scans
+6. ✓ Remaining tries from SW `63Cx` are noted without revealing the key
+
+**Without the needed credential:**
 
 - Protected files show status: **`access_denied`**
 - Comparison mark: `🔒`
-- File structure visible, content not readable
+- File structure may still be visible; content is not readable
+
+#### GUI and CLI
+
+- **Desktop / browser:** optional fields **PIN1**, **PIN2**, **ADM**, and **ADM key ref** under Source → card mode
+- **CLI:**
+  ```bash
+  python -m src.cli validate --reader \
+    --pin 1234 \
+    --pin2 5678 \
+    --adm 0123456789ABCDEF \
+    --adm-ref 0x0A \
+    -o report.xlsx
+  ```
 
 #### Security & Privacy
 
-**The PIN is:**
+**PIN1, PIN2 and ADM are:**
 - ❌ Never logged to files
-- ❌ Never exported to reports
-- ❌ Never stored in memory after use
-- ❌ Never transmitted outside the card session
+- ❌ Never exported to reports or saved scans
+- ❌ Never kept after the scan finishes
+- ❌ Never sent except inside VERIFY on the card session
 
-**Command line users:** PINs typed in terminal may remain in shell history. Use GUI for PIN-protected reads when possible.
+**Command line users:** values typed in a shell may remain in shell history. Prefer the GUI for credential-backed reads when possible.
 
 #### ⚠️ CRITICAL WARNING
 
-> **Each incorrect PIN attempt is counted by the card.**
+> **Each incorrect VERIFY attempt is counted by the card.**
 >
-> - Too many wrong attempts (typically 3) will **BLOCK** the PIN
-> - Blocked PINs require PUK to unblock
-> - **Only enter PINs you are absolutely certain about**
-> - When in doubt, perform read without PIN first
+> - Too many wrong PIN attempts (typically 3) will **BLOCK** that PIN; unblocking needs a PUK and is **out of scope** for this read-only tool
+> - ADM keys also have a retry counter; exhausting it can permanently lock administrative access on that card
+> - **Only enter values you are certain about**
+> - When in doubt, run once **without** credentials to see which files are `🔒`, then retry with the correct key
 
 #### Best Practices
 
-1. **Test without PIN first** — See which files are protected
-2. **Verify PIN separately** — Use a different tool to confirm PIN works
-3. **Document attempts** — Keep track of verification attempts
-4. **Use GUI** — Avoid shell history recording PIN values
+1. **Scan without credentials first** — Learn which paths are `access_denied`
+2. **Use the minimum key** — Prefer PIN1 before ADM; do not enter ADM unless required
+3. **Confirm ADM length** — Prefer 16 hex digits for an 8-byte ADM key
+4. **Use the GUI** — Avoid shell history recording secrets
+5. **Never paste real ADM/PIN into tickets or screenshots**
 
 ### 4.7 Opening a dump or package
 
