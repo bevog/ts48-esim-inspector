@@ -1529,16 +1529,16 @@ Each file in the comparison receives a **mark** indicating its status:
 
 ## 7.7 Offline content editing
 
-You can change the **hex or record content** of existing non-secret files in a loaded profile, then save JSON and compare again. This is **offline only**: nothing is written to the card.
+You can change the **hex or record content** of existing non-secret (“general”) files in a loaded profile, then save JSON and compare again. This is **offline only**: nothing is written to the card. The flow mirrors comparison: select a file → review content → apply a change → **Compare again**.
 
-**Desktop / browser GUI**
+**Desktop / browser GUI (comparison-style)**
 
-1. Load a card scan, dump, or package.
-2. Open the **Files** tab (or open a file in the browser drawer).
+1. Load a card scan, dump, or package and run a comparison (same as §3).
+2. In **Comparison**, open a differing row. Use **Edit this file** when the file is editable (or open the **Files** tab).
 3. Use **Filter**, **Editable only**, and the match count to navigate large inventories; edited rows are highlighted and a banner lists pending offline edits.
 4. Edit hex (transparent) or one record per line (linear/cyclic). Live validation shows OK / Invalid before you apply.
-5. **Apply edit**, then **Save JSON** / Export JSON.
-6. Use **Compare again** if you need a new verdict.
+5. **Apply edit**, then **Save scan JSON** / Export JSON.
+6. Click **Compare again** for an updated verdict — same baseline controls as a normal compare.
 
 Secret files stay redacted and cannot be edited. Directories cannot be edited. SAIP `.der` output is not rewritten in v1 — save as JSON.
 

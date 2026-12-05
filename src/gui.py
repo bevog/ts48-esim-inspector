@@ -341,11 +341,13 @@ class InspectorGUI:
                         command=self._on_only_diff).pack(side=tk.LEFT, padx=8)
         self.compare_tree = self._tree(tab, ('Mark', 'Path', 'Name', 'Expected', 'Actual', 'Details'), (50, 210, 140, 170, 170, 360))
         self.compare_tree.bind('<<TreeviewSelect>>', self._on_compare_select)
+        self.compare_tree.bind('<Double-1>', self._edit_from_compare)
         self.compare_detail = self._detail_box(tab)
         ttk.Label(tab, text='   '.join(f'{mark} {text}' for mark, text in MARKS.items()), style='Small.TLabel', wraplength=900).pack(anchor=tk.W, pady=(4, 0))
 
     def _build_files_tab(self) -> None:
         tab = ttk.Frame(self.notebook, padding=4)
+        self.files_tab = tab
         self.notebook.add(tab, text='Files')
         bar = ttk.Frame(tab)
         bar.pack(fill=tk.X, pady=(0, 4))
@@ -704,7 +706,23 @@ class InspectorGUI:
         if row.actual_hex:
             parts.append(('\nActual\n', 'head'))
             parts += self._hex_parts(row.actual_hex, row.diff_bytes, record_size)
+        if self.profile and svc.is_editable(self.profile, row.key):
+            parts.append(('\nDouble-click the row to edit this file offline (then Compare again).\n', None))
         self._write_detail(self.compare_detail, parts)
+
+    def _edit_from_compare(self, _event=None) -> None:
+        selection = self.compare_tree.selection()
+        row = self.diff_rows.get(selection[0]) if selection else None
+        if not row or not self.profile or not svc.is_editable(self.profile, row.key):
+            return
+        self.notebook.select(self.files_tab)
+        self.files_filter.set(row.key)
+        self._render_files()
+        if self.files_tree.exists(row.key):
+            self.files_tree.selection_set(row.key)
+            self.files_tree.focus(row.key)
+            self.files_tree.see(row.key)
+            self._on_file_select()
 
     def _render_files(self) -> None:
         tree = self.files_tree

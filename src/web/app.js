@@ -614,8 +614,18 @@ function drawerActions(path, hex) {
 function openDiff(row) {
   $('#drawer-title').textContent = `${row.mark} ${row.name} — ${row.key}`;
   const body = $('#drawer-body');
+  const actions = drawerActions(row.key, row.actual_hex || row.expected_hex);
+  const fileRow = ((state.profile && state.profile.files) || []).find((item) => item.Path === row.key);
+  const canEdit = fileRow && fileRow.Editable && !row.sensitive && ['≠', '·', '='].includes(row.mark);
+  if (canEdit || fileRow) {
+    actions.append(el('button', {
+      type: 'button',
+      class: 'ghost',
+      onclick: () => openFile(row.key),
+    }, canEdit ? 'Edit this file' : 'Show file content'));
+  }
   body.replaceChildren(
-    drawerActions(row.key, row.actual_hex || row.expected_hex),
+    actions,
     kv([['Status', row.status], ['Expected', row.expected], ['Actual', row.actual], ['Application', row.application],
       ['Critical TS.48 file', row.critical ? 'yes' : ''], ['Details', row.details.join('; ')]]));
   if (row.sensitive) body.append(el('p', { class: 'redacted' }, 'Secret file: content is never shown. Only match / mismatch / not provided is reported.'));
@@ -624,8 +634,10 @@ function openDiff(row) {
     body.append(el('h3', {}, 'Expected'), hexView(row.expected_hex, row.diff_bytes, recordSize),
       el('h3', {}, 'Actual'), hexView(row.actual_hex, row.diff_bytes, recordSize));
   }
-  const record = (state.profile && state.profile.files || []).find((item) => item.Path === row.key);
-  if (record && !row.expected_hex) body.append(el('button', { type: 'button', class: 'ghost', onclick: () => openFile(row.key) }, 'Show file content'));
+  if (canEdit) {
+    body.append(el('p', { class: 'hint' },
+      'Edit offline like the comparison review: open the file, apply hex/records, then Compare again. Nothing is written to the card.'));
+  }
   $('#drawer').hidden = false;
 }
 
