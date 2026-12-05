@@ -1527,6 +1527,47 @@ Each file in the comparison receives a **mark** indicating its status:
 
 ---
 
+## 7.7 Offline content editing
+
+You can change the **hex or record content** of existing non-secret (“general”) files in a loaded profile, then save JSON and compare again. This is **offline only**: nothing is written to the card. The flow mirrors comparison: select a file → review content → apply a change → **Compare again**.
+
+**Desktop / browser GUI (comparison-style)**
+
+1. Load a card scan, dump, or package and run a comparison (same as §3).
+2. In **Comparison**, open a differing row. Use **Edit this file** when the file is editable (or open the **Files** tab).
+3. Use **Filter**, **Editable only**, and the match count to navigate large inventories; edited rows are highlighted and a banner lists pending offline edits.
+4. Edit hex (transparent) or one record per line (linear/cyclic). Live validation shows OK / Invalid before you apply.
+5. **Apply edit**, then **Save scan JSON** / Export JSON.
+6. Click **Compare again** for an updated verdict — same baseline controls as a normal compare.
+
+Secret files stay redacted and cannot be edited. Directories cannot be edited. SAIP `.der` output is not rewritten in v1 — save as JSON.
+
+**CLI**
+
+```cmd
+python -m src.cli edit --input scan.json --key ADF.USIM/6F3E --hex FFFF -o edited.json
+python -m src.cli edit --input scan.json --patch edits.json -o edited.json
+python -m src.cli edit --input scan.json --patch edits.json -o edited.json --dry-run
+python -m src.cli edit-batch --dir ./profiles --glob "*.json" --patch edits.json --out-dir ./out
+python -m src.cli edit-batch --dir ./profiles --recursive --patch edits.json --out-dir ./out --dry-run
+```
+
+Patch format:
+
+```json
+{
+  "format": "esim-profile-inspector/edits/1",
+  "edits": [
+    { "key": "ADF.USIM/6F3E", "content_hex": "FFFF" },
+    { "key": "ADF.USIM/6FC5", "records_hex": ["FF…", "FF…"] }
+  ]
+}
+```
+
+`edit-batch` never overwrites inputs; it writes only under `--out-dir` (preserving relative paths with `--recursive`). `--dry-run` validates without writing. Failed keys are listed in the summary. Design details: [spec](superpowers/specs/2026-11-30-profile-content-editor-design.md).
+
+---
+
 ## 8. Exporting results
 
 Exports contain the verdict and reasons, the counts per mark, the critical TS.48 files, every compared file with its mark, the applications, the secret elements (match / mismatch / not provided only), the eUICC information and the file inventory. Without a comparison, the export is an inventory.

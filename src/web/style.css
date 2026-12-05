@@ -156,3 +156,10 @@ tr.m-extra td.mark { color: var(--warn); font-weight: 700; }
 .hex .d { background: #ffd7d3; color: var(--bad); font-weight: 700; border-radius: 3px; padding: 0 1px; }
 .hex .rec { color: var(--muted); display: inline-block; width: 3.2rem; }
 .redacted { color: var(--warn); font-weight: 600; }
+.edit-banner { margin: .4rem 0 .6rem; padding: .55rem .8rem; border-radius: 8px; background: #fff6e8; border: 1px solid #f0d2a0; color: #8a4b08; font-size: .86rem; }
+tr.row-edited { background: #fff8e6; }
+tr.row-secret td { color: #777; }
+.edit-status { margin: .4rem 0; font-size: .82rem; }
+.edit-status.ok { color: var(--ok); }
+.edit-status.bad { color: var(--bad); }
+#files-count { margin-left: auto; }

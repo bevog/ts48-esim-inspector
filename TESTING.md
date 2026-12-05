@@ -8,7 +8,8 @@ All tests are deterministic. They need no card, reader, modem, bus bridge or off
 
 | File | Covers |
 |---|---|
-| `test_feature_coverage.py` | **Shipped feature gate:** check-setup + demo; CLI `--pin`/`--pin2`/`--adm`/`--adm-ref`; card VERIFY unlock / failed tries / refuse non-read VERIFY; `🔒` → INCOMPLETE; save-scan + batch-validate + `--differences-only`; browser UI fields (PIN1/PIN2/ADM, Save scan, Differences only in export); web scan with PIN2/ADM without leaking + differences-only export |
+| `test_feature_coverage.py` | **Shipped feature gate:** check-setup + demo; CLI `--pin`/`--pin2`/`--adm`/`--adm-ref`; card VERIFY unlock / failed tries / refuse non-read VERIFY; `🔒` → INCOMPLETE; save-scan + batch-validate + `--differences-only`; offline `edit` + compare-again; browser UI (PIN/ADM, Save scan, Differences only, Editable only); web edit/validate APIs |
+| `test_profile_edit.py` | Offline hex/record edits; refuse secrets/dirs; patch apply; serialize round-trip |
 | `test_diff.py` | Self-comparison gives MATCH; missing PNN, OPL, GID1, GID2 and ISIM are `−` (never an FF match); byte and record offsets of `≠`; `+` vs `·` against complete and partial baselines; `🔒`; secret match / mismatch / not provided without values; the bundled summary never gives MATCH; best-fit selection |
 | `test_transports.py` | Full discovery vs catalog; eUICC (EID, EUICCInfo1, profile list); cancel; refusal of UPDATE, PIN change/unblock and non-read STORE DATA before anything reaches the card; AT modem in CSIM mode (logical channels) and CRSM mode; T=1 framing with chained responses and CRC; I3C plug-in loading |
 | `test_exporters.py` | All six formats written; marks present; no secret content; CSV companion files; inventory-only reports; differences-only filter; the leak check deletes a leaking file |

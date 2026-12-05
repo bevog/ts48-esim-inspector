@@ -234,6 +234,8 @@ pip install pyftdi
 - Check **Applications** tab for ISIM status
 - Export to **Excel** or **Word** for documentation
 
+**Offline edit (optional):** Files tab or `python -m src.cli edit …` / `edit-batch` change JSON/memory only — never the card. Secrets cannot be edited.
+
 **No Hardware?** Click **Try sample profile** in the GUI, or run `python -m src.cli demo`.
 
 ---

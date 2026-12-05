@@ -152,6 +152,57 @@ def test_feature_app_service_batch_discovery_and_save_scan(tmp_path):
     assert FAKE_SECRET not in written.read_text()
 
 
+# ---- Offline profile editing ----------------------------------------------------
+
+def test_feature_offline_edit_and_compare_again(tmp_path):
+    source = _write(tmp_path / 'card.json', build_profile())
+    edited = tmp_path / 'edited.json'
+    runner = CliRunner()
+    result = runner.invoke(cli, [
+        'edit', '--input', str(source), '--key', 'ADF.USIM/6F3E', '--hex', 'BEEF', '-o', str(edited),
+    ])
+    assert result.exit_code == 0, result.output
+    data = json.loads(edited.read_text())
+    record = next(item for item in data['records'] if item.get('key') == 'ADF.USIM/6F3E')
+    assert record['content_hex'] == 'BEEF'
+    assert FAKE_SECRET not in edited.read_text()
+
+    compare_result = runner.invoke(cli, ['compare', str(source), str(edited)])
+    assert compare_result.exit_code == 1, compare_result.output
+    assert 'DIFFERS' in compare_result.output or '≠' in compare_result.output
+
+    dry = runner.invoke(cli, [
+        'edit', '--input', str(source), '--key', 'ADF.USIM/6F08', '--hex', '00' * 17, '-o', str(tmp_path / 'nope.json'),
+    ])
+    assert dry.exit_code != 0
+
+
+def test_feature_web_edit_api_and_ui_controls(server, tmp_path):
+    status, html, _ = request(server, 'GET', '/')
+    assert status == 200
+    page = html.decode('utf-8', errors='replace')
+    assert 'Editable only' in page and 'id="editable-only"' in page
+    assert 'files-edit-banner' in page
+
+    source = saved_scan(tmp_path)
+    status, data, _ = post(server, '/api/upload', source.read_bytes(), headers={'X-Filename': 'scan.json'})
+    token = json.loads(data)['upload']
+    post(server, '/api/scan', {
+        'kind': 'simulated', 'upload': token, 'depth': 'catalog', 'include_euicc': False,
+        'baseline': {'kind': 'none'}})
+    wait_job(server)
+    status, data, _ = post(server, '/api/file/validate', {'key': 'ADF.USIM/6F3E', 'content_hex': 'BEEF'})
+    assert status == 200 and json.loads(data)['ok'] is True
+    status, data, _ = post(server, '/api/file/edit', {'key': 'ADF.USIM/6F3E', 'content_hex': 'BEEF'})
+    assert status == 200
+    payload = json.loads(data)
+    assert payload['edited'] is True
+    assert 'ADF.USIM/6F3E' in (payload.get('edited_keys') or [])
+    detail = json.loads(request(server, 'GET', '/api/file?key=ADF.USIM/6F3E')[1])
+    assert detail['content_hex'] == 'BEEF'
+    assert detail['edit']['editable'] is True
+
+
 # ---- Browser GUI surfaces -------------------------------------------------------
 
 def test_feature_web_ui_exposes_pin_adm_and_comparison_controls(server):
