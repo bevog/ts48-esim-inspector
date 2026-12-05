@@ -58,6 +58,20 @@ def test_json_export_is_machine_readable(report, tmp_path):
     assert marks['ADF.USIM/6F08'] == '■'
 
 
+def test_differences_only_filters_all_files_section(report, tmp_path):
+    filtered = svc.make_report(report.profile, report.diff, differences_only=True)
+    text = to_markdown(filtered)
+    assert '## Differences only' in text
+    assert '## All files' not in text
+    path = export(filtered, str(tmp_path / 'diffs.json'), 'json')[0]
+    data = json.loads(path.read_text(encoding='utf-8'))
+    assert data['differences_only'] is True
+    assert data['comparison']['counts'].get('=')  # full counts
+    assert all(row['mark'] in ('≠', '−', '+', '■') for row in data['comparison']['rows'])
+    assert all(row['mark'] != '=' for row in data['comparison']['rows'])
+    assert FAKE_SECRET not in path.read_text()
+
+
 def test_csv_export_writes_summary_and_inventory(report, tmp_path):
     names = sorted(path.name for path in export(report, str(tmp_path / 'r.csv'), 'csv'))
     assert names == ['r.csv', 'r_inventory.csv', 'r_summary.csv']

@@ -2,24 +2,9 @@
 
 import http.client
 import json
-import threading
 import time
 
-import pytest
-
-from src import webapp
-from src.profile_reader import ProfileData
 from tests.synthetic import FAKE_SECRET, build_profile
-
-
-@pytest.fixture(scope='module')
-def server():
-    srv = webapp.make_server(0)
-    thread = threading.Thread(target=srv.serve_forever, daemon=True)
-    thread.start()
-    yield srv.server_address[1]
-    srv.shutdown()
-    srv.server_close()
 
 
 def request(port, method, path, body=None, headers=None, host='127.0.0.1'):
@@ -136,3 +121,16 @@ def test_demo_endpoint_loads_bundled_sample(server):
     result = json.loads(request(server, 'GET', '/api/result')[1])
     assert result['verdict'] != 'MATCH'
     assert result['rows']
+
+
+def test_save_scan_download_has_no_secrets(server):
+    status, data, _ = post(server, '/api/save-scan', {})
+    assert status == 200, data
+    payload = json.loads(data)
+    status, body, headers = request(server, 'GET', payload['url'])
+    assert status == 200 and body
+    assert 'attachment' in headers['Content-Disposition']
+    assert FAKE_SECRET.encode() not in body
+    scan = json.loads(body)
+    assert scan.get('format') == 'esim-profile-inspector/1'
+    assert scan.get('records')

@@ -3,14 +3,16 @@ Shared operations behind the desktop GUI, the browser GUI and the command line:
 scan a card, load a file, compare with a baseline, build and export a report.
 """
 
+import json
+import re
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 try:
     from . import baseline as baselines
     from .card_reader import SCAN_DEPTHS, CardAuth, normalize_auth, read_from_interface
-    from .diff import DiffResult, compare, fit_variants
-    from .exporters import FORMATS, Report, export
+    from .diff import DiffResult, VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH, compare, fit_variants
+    from .exporters import FORMATS, Report, check_no_secrets, export
     from .profile_reader import ProfileData, detect_format_and_read
     from .reference_loader import load_reference
     from .saip import pysim_status, set_pysim_path
@@ -18,8 +20,8 @@ try:
 except ImportError:
     import baseline as baselines
     from card_reader import SCAN_DEPTHS, CardAuth, normalize_auth, read_from_interface
-    from diff import DiffResult, compare, fit_variants
-    from exporters import FORMATS, Report, export
+    from diff import DiffResult, VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH, compare, fit_variants
+    from exporters import FORMATS, Report, check_no_secrets, export
     from profile_reader import ProfileData, detect_format_and_read
     from reference_loader import load_reference
     from saip import pysim_status, set_pysim_path
@@ -27,6 +29,8 @@ except ImportError:
 
 _ROOT = Path(__file__).resolve().parent.parent
 DEMO_SCAN_RELATIVE = Path('reference_data') / 'demo_scan.json'
+BATCH_INPUT_SUFFIXES = {'.json', '.txt', '.hex', '.der', '.upp', '.bin', '.zip'}
+_SAFE_STEM = re.compile(r'[^A-Za-z0-9._-]+')
 
 # Settings each interface asks for. ``choices`` of None means a free text field.
 INTERFACE_OPTIONS: Dict[str, List[Dict[str, Any]]] = {
@@ -153,14 +157,162 @@ def run_compare(profile: ProfileData, kind: str = 'ts48', variant: str = 'auto',
     return result
 
 
-def make_report(profile: ProfileData, diff: Optional[DiffResult], title: str = '') -> Report:
+def make_report(profile: ProfileData, diff: Optional[DiffResult], title: str = '',
+                differences_only: bool = False) -> Report:
     if not title:
         title = 'eSIM profile comparison' if diff else 'eSIM profile inventory'
-    return Report(diff=diff, profile=profile, title=title)
+    return Report(diff=diff, profile=profile, title=title, differences_only=bool(differences_only and diff))
 
 
 def export_report(report: Report, path: str, fmt: Optional[str] = None):
     return export(report, path, fmt)
+
+
+def save_scan(profile: ProfileData, path: str) -> Path:
+    """Write a reusable scan JSON (secrets stored only as digests)."""
+    target = Path(path)
+    if target.suffix.lower() != '.json':
+        target = target.with_suffix('.json')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = baselines.serialize_profile(profile)
+    target.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding='utf-8')
+    check_no_secrets(Report(diff=None, profile=profile, title='saved scan'), [target])
+    return target
+
+
+def discover_batch_inputs(inputs: Sequence[str]) -> List[Path]:
+    """Expand directories and globs into dump/package paths (sorted, unique)."""
+    found: List[Path] = []
+    for raw in inputs:
+        path = Path(raw)
+        matches: List[Path] = []
+        if any(ch in raw for ch in '*?[]'):
+            matches = [Path(item) for item in sorted(Path().glob(raw))]
+            if not matches and path.parent != Path('.'):
+                matches = list(sorted(path.parent.glob(path.name)))
+        elif path.is_dir():
+            matches = sorted(
+                item for item in path.iterdir()
+                if item.is_file() and item.suffix.lower() in BATCH_INPUT_SUFFIXES)
+        elif path.is_file():
+            matches = [path]
+        else:
+            raise FileNotFoundError(f'No such file or directory: {raw}')
+        for item in matches:
+            if item.is_file() and item.suffix.lower() in BATCH_INPUT_SUFFIXES:
+                found.append(item.resolve())
+    unique = list(dict.fromkeys(found))
+    if not unique:
+        raise FileNotFoundError('No dump or package files found for batch validation.')
+    return unique
+
+
+def _safe_stem(path: Path) -> str:
+    stem = _SAFE_STEM.sub('_', path.stem).strip('._') or 'profile'
+    return stem[:80]
+
+
+def _worst_verdict(verdicts: List[str]) -> Optional[str]:
+    if VERDICT_DIFFERS in verdicts:
+        return VERDICT_DIFFERS
+    if VERDICT_INCOMPLETE in verdicts:
+        return VERDICT_INCOMPLETE
+    if VERDICT_MATCH in verdicts:
+        return VERDICT_MATCH
+    return None
+
+
+def batch_validate(paths: Sequence[Path], *, baseline_kind: str = 'ts48', variant: str = 'auto',
+                   baseline_path: Optional[str] = None, member: Optional[str] = None,
+                   out_dir: str, formats: Optional[Sequence[str]] = None,
+                   differences_only: bool = False,
+                   progress: Optional[Callable[[str], None]] = None) -> Dict[str, Any]:
+    """Validate many profiles against one baseline; write per-item reports and a summary."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    fmts = [item.strip().lstrip('.') for item in (formats or ('md', 'json')) if item and item.strip()]
+    if not fmts:
+        fmts = ['md', 'json']
+    for fmt in fmts:
+        if fmt not in FORMATS:
+            raise ValueError(f'Unknown export format: {fmt}')
+
+    items: List[Dict[str, Any]] = []
+    log = progress or (lambda _message: None)
+
+    for index, path in enumerate(paths, start=1):
+        stem = _safe_stem(path)
+        entry: Dict[str, Any] = {
+            'index': index,
+            'source': str(path),
+            'name': path.name,
+            'verdict': None,
+            'error': '',
+            'reports': [],
+            'difference_count': 0,
+        }
+        log(f'[{index}/{len(paths)}] {path.name}')
+        try:
+            profile = load_file(str(path))
+            for error in profile.errors:
+                log(f'  ! {error}')
+            diff = run_compare(profile, baseline_kind, variant=variant, path=baseline_path, member=member)
+            if diff is None:
+                raise ValueError('Batch validation needs a baseline (ts48 or file).')
+            entry['verdict'] = diff.verdict
+            entry['difference_count'] = len(diff.differences())
+            entry['baseline'] = diff.baseline_label
+            entry['reasons'] = list(diff.reasons)
+            report = make_report(profile, diff, title=f'Batch item {index}: {path.name}',
+                                differences_only=differences_only)
+            for fmt in fmts:
+                written = export_report(report, str(out / f'{index:03d}_{stem}.{fmt}'), fmt)
+                entry['reports'].extend(str(item) for item in written)
+            log(f'  {diff.verdict}')
+        except Exception as exc:
+            entry['error'] = str(exc)
+            entry['verdict'] = 'ERROR'
+            log(f'  ERROR: {exc}')
+        items.append(entry)
+
+    verdicts = [item['verdict'] for item in items if item['verdict'] and item['verdict'] != 'ERROR']
+    summary = {
+        'total': len(items),
+        'match': sum(1 for item in items if item['verdict'] == VERDICT_MATCH),
+        'differs': sum(1 for item in items if item['verdict'] == VERDICT_DIFFERS),
+        'incomplete': sum(1 for item in items if item['verdict'] == VERDICT_INCOMPLETE),
+        'error': sum(1 for item in items if item['verdict'] == 'ERROR'),
+        'worst_verdict': _worst_verdict(verdicts),
+        'baseline_kind': baseline_kind,
+        'variant': variant if baseline_kind == 'ts48' else None,
+        'baseline_file': baseline_path if baseline_kind == 'file' else None,
+        'items': items,
+    }
+    summary_json = out / 'summary.json'
+    summary_json.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding='utf-8')
+    lines = [
+        '# Batch validation summary',
+        '',
+        f"- Total: {summary['total']}",
+        f"- MATCH: {summary['match']}",
+        f"- DIFFERS: {summary['differs']}",
+        f"- INCOMPLETE EVIDENCE: {summary['incomplete']}",
+        f"- ERROR: {summary['error']}",
+        f"- Worst verdict: {summary['worst_verdict'] or 'n/a'}",
+        '',
+        '| # | File | Verdict | Differences | Notes |',
+        '|---|---|---|---|---|',
+    ]
+    for item in items:
+        note = item['error'] or '; '.join(item.get('reasons') or [])[:120]
+        lines.append(
+            f"| {item['index']} | `{item['name']}` | {item['verdict'] or ''} | "
+            f"{item.get('difference_count', 0)} | {note.replace('|', '/')} |")
+    summary_md = out / 'summary.md'
+    summary_md.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    summary['summary_json'] = str(summary_json)
+    summary['summary_md'] = str(summary_md)
+    return summary
 
 
 def environment_status() -> Dict[str, Any]:
@@ -217,5 +369,6 @@ def check_setup() -> Dict[str, Any]:
 
 
 __all__ = ['INTERFACES', 'INTERFACE_OPTIONS', 'SCAN_DEPTHS', 'BASELINE_KINDS', 'FORMATS', 'scan', 'load_file',
-           'load_demo', 'demo_scan_path', 'run_compare', 'make_report', 'export_report', 'list_devices',
-           'ts48_variant_choices', 'environment_status', 'check_setup', 'set_pysim_path']
+           'load_demo', 'demo_scan_path', 'run_compare', 'make_report', 'export_report', 'save_scan',
+           'discover_batch_inputs', 'batch_validate', 'list_devices', 'ts48_variant_choices',
+           'environment_status', 'check_setup', 'set_pysim_path']

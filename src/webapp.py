@@ -270,7 +270,8 @@ class Handler(BaseHTTPRequestHandler):
                 base = 'esim-comparison' if STATE.diff else 'esim-inventory'
                 folder = STATE.workdir / uuid.uuid4().hex
                 (folder / 'out').mkdir(parents=True)
-                report = svc.make_report(STATE.profile, STATE.diff)
+                report = svc.make_report(STATE.profile, STATE.diff,
+                                         differences_only=bool(data.get('differences_only')))
                 written = svc.export_report(report, str(folder / 'out' / f'{base}-{stamp}.{fmt}'), fmt)
                 if len(written) > 1:
                     archive = shutil.make_archive(str(folder / f'{base}-{stamp}-csv'), 'zip', folder / 'out')
@@ -278,6 +279,16 @@ class Handler(BaseHTTPRequestHandler):
                 token = uuid.uuid4().hex
                 STATE.downloads[token] = written[0]
                 return self._json({'url': f'/api/download/{token}', 'name': written[0].name})
+            if route == '/api/save-scan':
+                if STATE.profile is None:
+                    return self._error('Nothing to save yet')
+                stamp = time.strftime('%Y%m%d-%H%M%S')
+                folder = STATE.workdir / uuid.uuid4().hex
+                folder.mkdir(parents=True)
+                written = svc.save_scan(STATE.profile, str(folder / f'esim-scan-{stamp}.json'))
+                token = uuid.uuid4().hex
+                STATE.downloads[token] = written
+                return self._json({'url': f'/api/download/{token}', 'name': written.name})
             if route == '/api/pysim':
                 svc.set_pysim_path(data.get('path') or None)
                 return self._json(svc.environment_status())

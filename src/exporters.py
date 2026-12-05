@@ -53,6 +53,9 @@ class Report:
     profile: ProfileData
     title: str = 'eSIM profile comparison'
     generated: str = field(default_factory=lambda: datetime.now().astimezone().strftime('%Y-%m-%d %H:%M %Z (UTC%z)'))
+    # When True, comparison tables/sheets list only ≠ / − / + and secret mismatches.
+    # Verdict, mark counts, applications, secrets, eUICC and inventory stay complete.
+    differences_only: bool = False
 
     @property
     def inventory(self) -> List[Dict[str, Any]]:
@@ -61,6 +64,13 @@ class Report:
     @property
     def euicc(self) -> List[Tuple[str, str]]:
         return euicc_rows(self.profile.euicc)
+
+    def comparison_rows(self) -> List[DiffRow]:
+        if self.diff is None:
+            return []
+        if self.differences_only:
+            return self.diff.differences()
+        return list(self.diff.rows)
 
 
 class SecretLeakError(ValueError):
@@ -194,9 +204,12 @@ def to_markdown(report: Report) -> str:
         if diff.secrets:
             out += ['## Secret profile elements', '', 'Values are never shown.', '', '| Mark | Element | Result |', '|---|---|---|']
             out += [f"| ■ | {item['element']} | {item['status']} |" for item in diff.secrets] + ['']
-        out += ['## All files', '', '| Mark | Path | Name | Expected | Actual | Status | Details |', '|---|---|---|---|---|---|---|']
+        all_label = 'Differences only' if report.differences_only else 'All files'
+        rows = report.comparison_rows()
+        out += [f'## {all_label}', '', '| Mark | Path | Name | Expected | Actual | Status | Details |',
+                '|---|---|---|---|---|---|---|']
         out += [f'| {row.mark} | `{row.key}` | {_md_cell(row.name)} | {_md_cell(row.expected)} | {_md_cell(row.actual)} | '
-                f'{row.status} | {_md_cell(_detail_text(row))} |' for row in diff.rows] + ['']
+                f'{row.status} | {_md_cell(_detail_text(row))} |' for row in rows] + ['']
         out += ['## Legend', '', '| Mark | Meaning |', '|---|---|']
         out += [f'| {mark} | {meaning} |' for mark, meaning in MARKS.items()] + ['']
     euicc = report.euicc
@@ -215,11 +228,17 @@ def to_markdown(report: Report) -> str:
 # --------------------------------------------------------------------------- json / csv
 
 def to_json(report: Report) -> Dict[str, Any]:
+    comparison = report.diff.to_dict() if report.diff else None
+    if comparison is not None and report.differences_only:
+        comparison = dict(comparison)
+        comparison['rows'] = [row.to_dict() for row in report.comparison_rows()]
+        comparison['differences_only'] = True
     return {
         'app': APP_NAME,
         'generated': report.generated,
         'title': report.title,
-        'comparison': report.diff.to_dict() if report.diff else None,
+        'differences_only': report.differences_only,
+        'comparison': comparison,
         'profile': serialize_profile(report.profile),
     }
 
@@ -238,7 +257,7 @@ def write_csv(report: Report, path: Path) -> List[Path]:
                           'Expected bytes', 'Actual bytes', 'Details'],
                    [[row.mark, row.key, row.name, row.application, row.expected, row.actual, row.status,
                      'yes' if row.critical else '', _plain(excerpt(row, 'expected')), _plain(excerpt(row, 'actual')),
-                     _detail_text(row)] for row in report.diff.rows])
+                     _detail_text(row)] for row in report.comparison_rows()])
         written.append(path)
         summary = path.with_name(path.stem + '_summary.csv')
         _write_csv(summary, ['Item', 'Value'], [list(pair) for pair in summary_pairs(report)])
@@ -307,9 +326,10 @@ def write_xlsx(report: Report, path: Path) -> None:
             ws.append([row.mark, row.key, row.name, row.expected, row.actual,
                        rich(excerpt(row, 'expected')), rich(excerpt(row, 'actual')), _detail_text(row)])
             ws.cell(ws.max_row, 1).fill = PatternFill('solid', fgColor=fills.get(row.mark, 'FFFFFFFF'))
-        ws = sheet('All files', ['Mark', 'Path', 'Name', 'Application', 'Expected', 'Actual', 'Status', 'Critical', 'Details'],
+        all_title = 'Differences only' if report.differences_only else 'All files'
+        ws = sheet(all_title, ['Mark', 'Path', 'Name', 'Application', 'Expected', 'Actual', 'Status', 'Critical', 'Details'],
                    [], [7, 26, 22, 12, 28, 28, 18, 9, 80])
-        for row in diff.rows:
+        for row in report.comparison_rows():
             ws.append([row.mark, row.key, row.name, row.application, row.expected, row.actual, row.status,
                        'yes' if row.critical else '', _detail_text(row)])
             ws.cell(ws.max_row, 1).fill = PatternFill('solid', fgColor=fills.get(row.mark, 'FFFFFFFF'))
@@ -413,9 +433,10 @@ def write_docx(report: Report, path: Path) -> None:
         if diff.secrets:
             doc.add_heading('Secret profile elements', 1)
             table(['Mark', 'Element', 'Result'], [['■', s['element'], s['status']] for s in diff.secrets])
-        doc.add_heading('All files', 1)
+        doc.add_heading('Differences only' if report.differences_only else 'All files', 1)
         table(['Mark', 'Path', 'Name', 'Expected', 'Actual', 'Status', 'Details'],
-              [[r.mark, r.key, r.name, r.expected, r.actual, r.status, _detail_text(r)] for r in diff.rows])
+              [[r.mark, r.key, r.name, r.expected, r.actual, r.status, _detail_text(r)]
+               for r in report.comparison_rows()])
         doc.add_heading('Legend', 1)
         table(['Mark', 'Meaning'], list(MARKS.items()))
     if report.euicc:
