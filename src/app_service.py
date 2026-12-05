@@ -11,6 +11,7 @@ try:
     from .diff import DiffResult, compare, fit_variants
     from .exporters import FORMATS, Report, export
     from .profile_reader import ProfileData, detect_format_and_read
+    from .profile_tools import file_detail, find_files, inspect_profile, run_self_tests
     from .reference_loader import load_reference
     from .saip import pysim_status, set_pysim_path
     from .transports import INTERFACES, list_devices
@@ -20,6 +21,7 @@ except ImportError:
     from diff import DiffResult, compare, fit_variants
     from exporters import FORMATS, Report, export
     from profile_reader import ProfileData, detect_format_and_read
+    from profile_tools import file_detail, find_files, inspect_profile, run_self_tests
     from reference_loader import load_reference
     from saip import pysim_status, set_pysim_path
     from transports import INTERFACES, list_devices
@@ -166,4 +168,5 @@ def environment_status() -> Dict[str, Any]:
 
 __all__ = ['INTERFACES', 'INTERFACE_OPTIONS', 'SCAN_DEPTHS', 'BASELINE_KINDS', 'FORMATS', 'scan', 'load_file',
            'run_compare', 'make_report', 'export_report', 'list_devices', 'ts48_variant_choices',
-           'environment_status', 'set_pysim_path']
+           'environment_status', 'set_pysim_path', 'inspect_profile', 'find_files', 'file_detail',
+           'run_self_tests']

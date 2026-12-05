@@ -104,6 +104,14 @@ class InspectorGUI:
         self._find_user_manual = find_user_manual
 
         menubar = tk.Menu(self.root)
+        tools = tk.Menu(menubar, tearoff=0)
+        tools.add_command(label='Inspect current profile…', command=self._inspect_current)
+        tools.add_command(label='Find files in current profile…', command=self._find_in_current)
+        tools.add_separator()
+        tools.add_command(label='Copy verdict', command=self._copy_verdict)
+        tools.add_command(label='Run offline self-test…', command=self._run_self_test)
+        menubar.add_cascade(label='Tools', menu=tools)
+
         using = tk.Menu(menubar, tearoff=0)
         for topic in HELP_TOPICS:
             using.add_command(
@@ -221,6 +229,64 @@ class InspectorGUI:
 
     def _show_about(self) -> None:
         messagebox.showinfo('About', self._about_text())
+
+    def _inspect_current(self) -> None:
+        if self.profile is None:
+            messagebox.showinfo('Inspect', 'Read a card or open a file first.')
+            return
+        summary = svc.inspect_profile(self.profile)
+        lines = [
+            f"Source: {summary['source']}",
+            f"Files: {summary['file_count']}  {summary['status_counts']}",
+            f"Complete: {summary['complete']}",
+            '',
+            'Critical TS.48 files:',
+        ]
+        for item in summary['critical']:
+            lines.append(f"  {'✓' if item['present'] else '−'} {item['name']} ({item['status']})")
+        if summary['applications']:
+            lines.append('')
+            lines.append('Applications:')
+            for app in summary['applications']:
+                lines.append(f"  {app['name']}: {app.get('aid') or '—'}")
+        messagebox.showinfo('Inspect profile', '\n'.join(lines))
+
+    def _find_in_current(self) -> None:
+        if self.profile is None:
+            messagebox.showinfo('Find', 'Read a card or open a file first.')
+            return
+        from tkinter import simpledialog
+        query = simpledialog.askstring('Find files', 'Path, name or file ID contains:')
+        if not query:
+            return
+        hits = svc.find_files(self.profile, query, limit=40)
+        if not hits:
+            messagebox.showinfo('Find', f'No files matched {query!r}.')
+            return
+        text = '\n'.join(f"{row.get('Path')}  {row.get('Name') or ''}  {row.get('Status') or ''}" for row in hits)
+        messagebox.showinfo('Find', text[:4000])
+
+    def _copy_verdict(self) -> None:
+        if self.diff is None and self.profile is None:
+            messagebox.showinfo('Copy verdict', 'Nothing to copy yet.')
+            return
+        if self.diff is not None:
+            text = f"{self.diff.verdict}\nBaseline: {self.diff.baseline_label}\n" + '\n'.join(self.diff.reasons or [])
+        else:
+            text = f'Inventory only: {self.profile.label} ({len(self.profile.file_records)} files)'
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(text)
+            self.status.set('Verdict copied to the clipboard.')
+        except Exception as exc:
+            messagebox.showerror('Copy verdict', str(exc))
+
+    def _run_self_test(self) -> None:
+        report = svc.run_self_tests()
+        lines = [f"{'✓' if item['ok'] else '✗'} {item['name']}: {item['detail']}" for item in report['results']]
+        title = f"Self-test {'passed' if report['ok'] else 'failed'} ({report['passed']}/{report['total']})"
+        messagebox.showinfo(title, '\n'.join(lines))
+        self.status.set(title)
 
     # ------------------------------------------------------------ sidebar
     def _build_sidebar(self, side: ttk.Frame) -> None:

@@ -119,18 +119,37 @@ HELP_TOPICS: List[Dict[str, Any]] = [
     {
         'id': 'cli',
         'title': 'Command line',
-        'summary': 'Scriptable validate, scan, compare, build-reference, and serve.',
+        'summary': 'Scriptable validate, scan, compare, inspect, find, self-test, and serve.',
         'body': (
             'From the app folder:\n\n'
             '```\n'
             'python -m src.cli validate --reader --depth full -o report.xlsx\n'
             'python -m src.cli scan --reader -o inventory.json\n'
             'python -m src.cli compare BASELINE PROFILE -o diff.md\n'
+            'python -m src.cli inspect -i scan.json\n'
+            'python -m src.cli find -i scan.json GID1\n'
+            'python -m src.cli self-test\n'
             'python -m src.cli serve\n'
             'python -m src.cli readers\n'
             'python -m src.cli check-reference\n'
             '```\n\n'
-            'Exit codes: 0 MATCH · 1 DIFFERS · 2 INCOMPLETE EVIDENCE · 3 error.'
+            'Exit codes: 0 MATCH · 1 DIFFERS · 2 INCOMPLETE EVIDENCE · 3 error. '
+            '`self-test` exits 0 only when every offline check passes.'
+        ),
+        'manual_anchor': '10-command-line',
+    },
+    {
+        'id': 'tools',
+        'title': 'Tools menu',
+        'summary': 'Inspect, find files, copy verdict, and run offline self-test.',
+        'body': (
+            '**Tools** (desktop menu bar / browser top bar):\n'
+            '- **Inspect current profile** — file counts, critical TS.48 files, applications\n'
+            '- **Find files** — search path / name / file ID in the loaded profile\n'
+            '- **Copy verdict** — clipboard text for tickets and chat\n'
+            '- **Run offline self-test** — reference, manual, self-compare MATCH, no false MATCH '
+            'on the bundled summary, export redaction, and find\n\n'
+            'CLI equivalents: `inspect`, `find`, `self-test`.'
         ),
         'manual_anchor': '10-command-line',
     },

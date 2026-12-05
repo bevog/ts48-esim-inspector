@@ -103,6 +103,7 @@ async function init() {
       $('#drawer').hidden = true;
       $('#help-drawer').hidden = true;
       closeUsingMenu();
+      closeToolsMenu();
     }
     if (event.key === 'F1') {
       event.preventDefault();
@@ -111,6 +112,7 @@ async function init() {
   });
 
   await setupUsingMenu();
+  setupToolsMenu();
 
   const job = await api('/api/job');
   if (job.state === 'running') startPolling();
@@ -147,6 +149,7 @@ async function setupUsingMenu() {
 }
 
 function openUsingMenu() {
+  closeToolsMenu();
   $('#using-panel').hidden = false;
   $('#using-toggle').setAttribute('aria-expanded', 'true');
 }
@@ -154,6 +157,121 @@ function openUsingMenu() {
 function closeUsingMenu() {
   $('#using-panel').hidden = true;
   $('#using-toggle').setAttribute('aria-expanded', 'false');
+}
+
+function setupToolsMenu() {
+  const toggle = $('#tools-toggle');
+  toggle.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if ($('#tools-panel').hidden) openToolsMenu();
+    else closeToolsMenu();
+  });
+  document.addEventListener('click', (event) => {
+    if (!$('#tools-menu').contains(event.target)) closeToolsMenu();
+  });
+  $('#tool-inspect').addEventListener('click', inspectCurrent);
+  $('#tool-find').addEventListener('click', findInCurrent);
+  $('#tool-copy-verdict').addEventListener('click', copyVerdict);
+  $('#tool-self-test').addEventListener('click', runSelfTest);
+}
+
+function openToolsMenu() {
+  closeUsingMenu();
+  $('#tools-panel').hidden = false;
+  $('#tools-toggle').setAttribute('aria-expanded', 'true');
+}
+
+function closeToolsMenu() {
+  $('#tools-panel').hidden = true;
+  $('#tools-toggle').setAttribute('aria-expanded', 'false');
+}
+
+function showToolResult(title, bodyNodes) {
+  closeToolsMenu();
+  $('#help-title').textContent = title;
+  $('#help-summary').textContent = '';
+  $('#help-body').replaceChildren(...bodyNodes);
+  $('#help-manual-link').href = '/manual';
+  $('#help-manual-link').textContent = 'Open User Manual';
+  $('#help-drawer').hidden = false;
+}
+
+async function inspectCurrent() {
+  try {
+    const summary = await api('/api/inspect');
+    const lines = [
+      `Source: ${summary.source}`,
+      `Files: ${summary.file_count}  ${JSON.stringify(summary.status_counts)}`,
+      `Complete: ${summary.complete}`,
+      '',
+      'Critical TS.48 files:',
+      ...summary.critical.map((item) => `${item.present ? '✓' : '−'} ${item.name} (${item.status})`),
+    ];
+    if (summary.applications && summary.applications.length) {
+      lines.push('', 'Applications:');
+      summary.applications.forEach((app) => lines.push(`${app.name}: ${app.aid || '—'}`));
+    }
+    showToolResult('Inspect profile', [el('pre', { class: 'help-body' }, lines.join('\n'))]);
+  } catch (error) {
+    showError(error.message);
+    closeToolsMenu();
+  }
+}
+
+async function findInCurrent() {
+  const query = window.prompt('Find files (path, name or file ID contains):');
+  if (!query) {
+    closeToolsMenu();
+    return;
+  }
+  try {
+    const data = await api(`/api/find?q=${encodeURIComponent(query)}`);
+    if (!data.hits.length) {
+      showToolResult('Find files', [el('p', {}, `No files matched “${query}”.`)]);
+      return;
+    }
+    const list = el('ul');
+    data.hits.forEach((row) => list.append(el('li', {}, `${row.Path}  ${row.Name || ''}  ${row.Status || ''}`)));
+    showToolResult(`Find: ${query}`, [list]);
+  } catch (error) {
+    showError(error.message);
+    closeToolsMenu();
+  }
+}
+
+async function copyVerdict() {
+  try {
+    let text = '';
+    if (state.result) {
+      text = `${state.result.verdict}\nBaseline: ${state.result.baseline_label || ''}\n${(state.result.reasons || []).join('\n')}`;
+    } else if (state.profile) {
+      text = `Inventory only: ${state.profile.source} (${(state.profile.files || []).length} files)`;
+    } else {
+      throw new Error('Read a card or load a file first');
+    }
+    await navigator.clipboard.writeText(text);
+    showToolResult('Copy verdict', [el('p', {}, 'Verdict copied to the clipboard.'), el('pre', { class: 'help-body' }, text)]);
+  } catch (error) {
+    showError(error.message);
+    closeToolsMenu();
+  }
+}
+
+async function runSelfTest() {
+  try {
+    const report = await api('/api/self-test');
+    const list = el('ul');
+    report.results.forEach((item) => {
+      list.append(el('li', {}, `${item.ok ? '✓' : '✗'} ${item.name}: ${item.detail}`));
+    });
+    showToolResult(
+      `Self-test ${report.ok ? 'passed' : 'failed'} (${report.passed}/${report.total})`,
+      [list],
+    );
+  } catch (error) {
+    showError(error.message);
+    closeToolsMenu();
+  }
 }
 
 function renderHelpMarkdown(text) {

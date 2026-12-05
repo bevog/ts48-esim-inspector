@@ -1946,6 +1946,9 @@ Run from the app folder as `python -m src.cli <command>`.
 | `scan --reader --depth full -o inventory.json` | Read everything without comparing (inventory and saved scan) |
 | `build-reference --package TS48_v7.0_SAIP2.3.zip --pysim-path D:\pysim-master\pysim-master` | Build the per-variant TS.48 baselines |
 | `serve [--port 48148] [--no-browser]` | Start the browser GUI |
+| `inspect -i scan.json [--file ADF.USIM/6F3E] [--json]` | Summarize a dump/package (counts, critical files, apps, eUICC) |
+| `find -i scan.json QUERY` | Search file path / name / ID inside a dump or package |
+| `self-test [--json]` | Offline install checks (reference, manual, compare, redaction, find) |
 | `interfaces` | List the interfaces, their settings, the devices found and the optional components |
 | `readers` | List PC/SC readers |
 | `show-reference --critical-only` / `check-reference` | Show or check the bundled summary |

@@ -4,6 +4,7 @@ Command-line interface for TS.48 v7 Profile Validator.
 Provides CLI commands for profile validation and reference inspection.
 """
 
+import json
 import sys
 import click
 from pathlib import Path
@@ -355,6 +356,100 @@ def show_reference(variant, file, critical_only):
     except Exception as e:
         click.echo(f"Error: {e}", err=True)
         sys.exit(1)
+
+
+@cli.command('inspect')
+@click.option('--input', '-i', 'input_path', required=True, help='Dump, saved scan, or SAIP package')
+@click.option('--file', 'file_key', default=None, help='Show one file by path or file ID (redacted)')
+@click.option('--json', 'as_json', is_flag=True, help='Print JSON instead of text')
+@click.option('--pysim-path', help='Folder that contains pySim (for SAIP package decoding)')
+def inspect_cmd(input_path, file_key, as_json, pysim_path):
+    """Summarize a profile: file counts, apps, critical TS.48 files, eUICC."""
+    if pysim_path:
+        svc.set_pysim_path(pysim_path)
+    try:
+        profile = svc.load_file(input_path)
+        summary = svc.inspect_profile(profile)
+        if file_key:
+            detail = svc.file_detail(profile, file_key)
+            if detail is None:
+                raise click.ClickException(f'No file matched {file_key!r}')
+            summary['file'] = {key: value for key, value in detail.items() if key != 'content'}
+        if as_json:
+            click.echo(json.dumps(summary, indent=2, default=str))
+            return
+        click.echo(f"Source: {summary['source']} ({summary['source_type']})")
+        click.echo(f"Complete: {summary['complete']}  Files: {summary['file_count']}  "
+                   f"Statuses: {summary['status_counts']}")
+        if summary['applications']:
+            click.echo('Applications:')
+            for app in summary['applications']:
+                click.echo(f"  • {app['name']}: AID={app.get('aid') or '—'}  "
+                           f"EF_DIR={app.get('in_ef_dir')}  channel={app.get('channel')}")
+        click.echo('Critical TS.48 files:')
+        for item in summary['critical']:
+            mark = '✓' if item['present'] else '−'
+            click.echo(f"  {mark} {item['name']} ({item['key']})  {item['status']}")
+        if summary['euicc']:
+            click.echo('eUICC:')
+            for field, value in summary['euicc']:
+                click.echo(f'  {field}: {value}')
+        if summary.get('file'):
+            click.echo(f"\nFile {file_key}:")
+            for key, value in summary['file'].items():
+                if value in (None, '', []):
+                    continue
+                click.echo(f'  {key}: {value}')
+        for error in summary['errors']:
+            click.echo(f'  ! {error}', err=True)
+    except click.ClickException:
+        raise
+    except Exception as exc:
+        click.echo(f'Error: {exc}', err=True)
+        sys.exit(3)
+
+
+@cli.command('find')
+@click.option('--input', '-i', 'input_path', required=True, help='Dump, saved scan, or SAIP package')
+@click.argument('query')
+@click.option('--limit', default=50, show_default=True, help='Maximum hits')
+@click.option('--json', 'as_json', is_flag=True, help='Print JSON instead of text')
+@click.option('--pysim-path', help='Folder that contains pySim')
+def find_cmd(input_path, query, limit, as_json, pysim_path):
+    """Search file path / name / ID inside a dump or package."""
+    if pysim_path:
+        svc.set_pysim_path(pysim_path)
+    try:
+        profile = svc.load_file(input_path)
+        hits = svc.find_files(profile, query, limit=limit)
+        if as_json:
+            click.echo(json.dumps(hits, indent=2, default=str))
+            return
+        if not hits:
+            click.echo(f'No files matched {query!r}.')
+            return
+        click.echo(f'{len(hits)} file(s) matching {query!r}:')
+        for row in hits:
+            click.echo(f"  {row.get('Path')}  {row.get('Name') or ''}  "
+                       f"{row.get('Structure') or ''}  {row.get('Status') or ''}")
+    except Exception as exc:
+        click.echo(f'Error: {exc}', err=True)
+        sys.exit(3)
+
+
+@cli.command('self-test')
+@click.option('--json', 'as_json', is_flag=True, help='Print JSON instead of text')
+def self_test_cmd(as_json):
+    """Run offline self-tests (reference, manual, compare, redaction, find)."""
+    report = svc.run_self_tests()
+    if as_json:
+        click.echo(json.dumps(report, indent=2, default=str))
+    else:
+        click.echo(f"Self-test: {report['passed']}/{report['total']} passed")
+        for item in report['results']:
+            mark = '✓' if item['ok'] else '✗'
+            click.echo(f"  {mark} {item['name']}: {item['detail']}")
+    sys.exit(0 if report['ok'] else 1)
 
 
 @cli.command('readers')
