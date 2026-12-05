@@ -46,12 +46,20 @@ def test_markdown_marks_differences(report):
     assert '≠' in text
     assert 'secret mismatch' in text
     assert '**' in text  # differing bytes are bold
+    assert 'Test profile (baseline)' in text
+    assert 'Readout profile' in text
+    assert 'Differences — test profile vs readout' in text
+    assert 'In test profile, missing in readout' in text or 'Differs:' in text
 
 
 def test_json_export_is_machine_readable(report, tmp_path):
     path = export(report, str(tmp_path / 'r.json'), 'json')[0]
     data = json.loads(path.read_text(encoding='utf-8'))
     assert data['comparison']['verdict'] == 'DIFFERS'
+    assert data['sides']['test_profile_label'] == 'Test profile (baseline)'
+    assert data['comparison']['sides']['readout_label'] == 'Readout profile'
+    assert data['comparison']['difference_rows']
+    assert any(row.get('difference') for row in data['comparison']['difference_rows'])
     marks = {row['key']: row['mark'] for row in data['comparison']['rows']}
     assert marks['ADF.USIM/6FC6'] == '−'
     assert marks['ADF.USIM/6F3E'] == '≠'
@@ -73,8 +81,14 @@ def test_differences_only_filters_all_files_section(report, tmp_path):
 
 
 def test_csv_export_writes_summary_and_inventory(report, tmp_path):
-    names = sorted(path.name for path in export(report, str(tmp_path / 'r.csv'), 'csv'))
-    assert names == ['r.csv', 'r_inventory.csv', 'r_summary.csv']
+    written = export(report, str(tmp_path / 'r.csv'), 'csv')
+    names = sorted(path.name for path in written)
+    assert names == ['r.csv', 'r_differences.csv', 'r_inventory.csv', 'r_summary.csv']
+    diffs = (tmp_path / 'r_differences.csv').read_text(encoding='utf-8-sig')
+    assert 'Test profile (baseline)' in diffs
+    assert 'Readout profile' in diffs
+    assert 'Difference' in diffs
+    assert 'ADF.USIM/6FC6' in diffs or '6FC6' in diffs
 
 
 def test_inventory_only_report(tmp_path):

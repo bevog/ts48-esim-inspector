@@ -1572,14 +1572,21 @@ Patch format:
 
 Exports contain the verdict and reasons, the counts per mark, the critical TS.48 files, every compared file with its mark, the applications, the secret elements (match / mismatch / not provided only), the eUICC information and the file inventory. Without a comparison, the export is an inventory.
 
+When a comparison was run, exports **mark the difference between the test profile (baseline) and the readout profile**:
+
+- Columns / fields are labeled **Test profile (baseline)** and **Readout profile** (not just “Expected / Actual”)
+- A **Difference** column explains each mark in plain language (e.g. “In test profile, missing in readout”)
+- A dedicated **Differences** section/sheet lists only ≠ / − / + (and secret mismatches), with differing bytes highlighted
+- CSV also writes `*_differences.csv` alongside the full comparison table
+
 | Format | Contents |
 |---|---|
-| Markdown (.md) | Sections for each part, tables with the marks, differing bytes in **bold** |
-| JSON (.json) | Everything, machine-readable. It also contains the profile as a saved scan, so it can be opened again or used as a baseline. |
-| Excel (.xlsx) | Sheets: Summary, Differences (differing bytes in red), All files, Critical files, Applications, Baseline fit, Secrets, Legend, eUICC, Inventory |
-| CSV (.csv) | `name.csv` (comparison), `name_summary.csv`, `name_inventory.csv`; the browser GUI downloads them as one zip |
-| Word (.docx) | A report with the verdict, summary, baseline fit, critical files, applications, the difference table (differing bytes in red), secrets, all files, legend, eUICC and inventory |
-| PowerPoint (.pptx) | Slides: verdict, critical files, applications and ISIM status, top differences, eUICC |
+| Markdown (.md) | Sections for each part; Differences — test vs readout; marks + Difference text; differing bytes in **bold** |
+| JSON (.json) | Everything, machine-readable, with `sides` and `difference_rows`. Also embeds the profile as a saved scan. |
+| Excel (.xlsx) | Sheets: Summary, Differences (red bytes), All files, Critical files, Applications, Baseline fit, Secrets, Legend, eUICC, Inventory |
+| CSV (.csv) | `name.csv` (all compared files), `name_differences.csv`, `name_summary.csv`, `name_inventory.csv`; browser GUI downloads them as one zip |
+| Word (.docx) | Verdict, summary, baseline fit, critical files, applications, difference table (red bytes), secrets, all files, legend, eUICC, inventory |
+| PowerPoint (.pptx) | Slides: verdict, critical files, applications and ISIM status, test-vs-readout differences, eUICC |
 
 ### 8.1 Save scan JSON (reusable baseline)
 

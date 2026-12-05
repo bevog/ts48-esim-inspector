@@ -46,6 +46,20 @@ CRITICAL_LABELS = {
     'ADF.USIM/6FC6': 'EF_OPL', 'MF/2F00': 'EF_DIR', 'ADF.ISIM': 'ADF_ISIM',
 }
 
+# Clear side labels in every export: test profile = baseline, readout = scanned/loaded profile.
+TEST_PROFILE_LABEL = 'Test profile (baseline)'
+READOUT_LABEL = 'Readout profile'
+CHANGE_LABELS = {
+    '=': 'Same in test profile and readout',
+    '≠': 'Differs: test profile vs readout',
+    '−': 'In test profile, missing in readout',
+    '+': 'In readout, not in test profile',
+    '·': 'In readout, outside partial test profile',
+    '?': 'In test profile, not scanned in readout',
+    '🔒': 'Present in readout but not readable',
+    '■': 'Secret field (match / mismatch / not provided only)',
+}
+
 
 @dataclass
 class Report:
@@ -130,10 +144,23 @@ def critical_rows(diff: DiffResult) -> List[DiffRow]:
     return out
 
 
+def _detail_text(row: DiffRow) -> str:
+    return '; '.join(row.details)
+
+
+def change_label(row: DiffRow) -> str:
+    """Plain-language mark of how the readout differs from the test profile."""
+    if row.mark == '■':
+        return f'Secret: {row.status}' if row.status else CHANGE_LABELS['■']
+    if row.mark == '≠' and row.details:
+        return f'Differs: {"; ".join(row.details[:2])}'
+    return CHANGE_LABELS.get(row.mark, row.status or row.mark)
+
+
 def summary_pairs(report: Report) -> List[Tuple[str, str]]:
     diff, profile = report.diff, report.profile
     pairs = [('Report', report.title), ('Generated', report.generated),
-             ('Profile source', profile.label), ('Source type', profile.source_type)]
+             (READOUT_LABEL, profile.label), ('Source type', profile.source_type)]
     if profile.interface:
         pairs.append(('Interface', profile.interface))
     if profile.coverage:
@@ -144,17 +171,16 @@ def summary_pairs(report: Report) -> List[Tuple[str, str]]:
         if variant:
             pairs.append(('Package variant', variant.get('name', '')))
     if diff is not None:
-        pairs += [('Baseline', diff.baseline_label),
-                  ('Baseline lists every file', 'yes' if diff.baseline_complete else 'no (partial)'),
-                  ('Verdict', diff.verdict), ('Meaning', VERDICT_TEXT[diff.verdict])]
+        pairs += [(TEST_PROFILE_LABEL, diff.baseline_label),
+                  ('Test profile lists every file', 'yes' if diff.baseline_complete else 'no (partial)'),
+                  ('Compared', f'{TEST_PROFILE_LABEL} ↔ {READOUT_LABEL}'),
+                  ('Verdict', diff.verdict), ('Meaning', VERDICT_TEXT[diff.verdict]),
+                  ('Difference rows (≠ / − / + / secret mismatch)', str(len(diff.differences())))]
         for mark, count in diff.counts().items():
-            pairs.append((f'{mark} {MARKS[mark]}', str(count)))
-    pairs.append(('Files in profile', str(len([r for r in profile.file_records if r.get('read_status') != 'missing']))))
+            if count:
+                pairs.append((f'{mark} {CHANGE_LABELS.get(mark, MARKS[mark])}', str(count)))
+    pairs.append(('Files in readout', str(len([r for r in profile.file_records if r.get('read_status') != 'missing']))))
     return pairs
-
-
-def _detail_text(row: DiffRow) -> str:
-    return '; '.join(row.details)
 
 
 # --------------------------------------------------------------------------- markdown
@@ -175,7 +201,8 @@ def to_markdown(report: Report) -> str:
         out += ['## Critical TS.48 files', '', '| Mark | File | Path | Status | Details |', '|---|---|---|---|---|']
         out += [f'| {row.mark} | {_md_cell(CRITICAL_LABELS.get(row.key, row.name))} | `{row.key}` | {row.status} | '
                 f'{_md_cell(_detail_text(row))} |' for row in critical_rows(diff)] + ['']
-        out += ['## Applications', '', '| Mark | Application | Expected AID | Actual AID | In EF_DIR | Channel | Status |',
+        out += ['## Applications', '',
+                f'| Mark | Application | {TEST_PROFILE_LABEL} AID | {READOUT_LABEL} AID | In EF_DIR | Channel | Status |',
                 '|---|---|---|---|---|---|---|']
         out += [f"| {app['mark']} | {app['application']} | {app['expected_aid']} | {app['actual_aid']} | "
                 f"{_md_cell(app.get('in_ef_dir'))} | {_md_cell(app.get('channel'))} | {app['status']} |"
@@ -185,12 +212,14 @@ def to_markdown(report: Report) -> str:
         if issues:
             out += ['### Application issues', ''] + issues + ['']
         differences = diff.differences()
-        out += ['## Differences', '']
+        out += ['## Differences — test profile vs readout', '']
+        out += [f'Each row marks where the **{READOUT_LABEL.lower()}** differs from the **{TEST_PROFILE_LABEL.lower()}**.', '']
         if not differences:
             out += ['No differences.', '']
         else:
             out += ['Differing bytes are in **bold**.', '',
-                    '| Mark | Path | Name | Expected | Actual | Details |', '|---|---|---|---|---|---|']
+                    f'| Mark | Difference | Path | Name | {TEST_PROFILE_LABEL} | {READOUT_LABEL} | Details |',
+                    '|---|---|---|---|---|---|---|']
             for row in differences:
                 expected = _md_cell(row.expected)
                 actual = _md_cell(row.actual)
@@ -198,20 +227,23 @@ def to_markdown(report: Report) -> str:
                 if exp_hex or act_hex:
                     expected += f'<br>{_markdown_hex(exp_hex)}'
                     actual += f'<br>{_markdown_hex(act_hex)}'
-                out.append(f'| {row.mark} | `{row.key}` | {_md_cell(row.name)} | {expected} | {actual} | '
-                           f'{_md_cell(_detail_text(row))} |')
+                out.append(
+                    f'| {row.mark} | {_md_cell(change_label(row))} | `{row.key}` | {_md_cell(row.name)} | '
+                    f'{expected} | {actual} | {_md_cell(_detail_text(row))} |')
             out.append('')
         if diff.secrets:
             out += ['## Secret profile elements', '', 'Values are never shown.', '', '| Mark | Element | Result |', '|---|---|---|']
             out += [f"| ■ | {item['element']} | {item['status']} |" for item in diff.secrets] + ['']
-        all_label = 'Differences only' if report.differences_only else 'All files'
+        all_label = 'Differences only' if report.differences_only else 'All files (test profile vs readout)'
         rows = report.comparison_rows()
-        out += [f'## {all_label}', '', '| Mark | Path | Name | Expected | Actual | Status | Details |',
-                '|---|---|---|---|---|---|---|']
-        out += [f'| {row.mark} | `{row.key}` | {_md_cell(row.name)} | {_md_cell(row.expected)} | {_md_cell(row.actual)} | '
-                f'{row.status} | {_md_cell(_detail_text(row))} |' for row in rows] + ['']
-        out += ['## Legend', '', '| Mark | Meaning |', '|---|---|']
-        out += [f'| {mark} | {meaning} |' for mark, meaning in MARKS.items()] + ['']
+        out += [f'## {all_label}', '',
+                f'| Mark | Difference | Path | Name | {TEST_PROFILE_LABEL} | {READOUT_LABEL} | Status | Details |',
+                '|---|---|---|---|---|---|---|---|']
+        out += [f'| {row.mark} | {_md_cell(change_label(row))} | `{row.key}` | {_md_cell(row.name)} | '
+                f'{_md_cell(row.expected)} | {_md_cell(row.actual)} | {row.status} | {_md_cell(_detail_text(row))} |'
+                for row in rows] + ['']
+        out += ['## Legend', '', '| Mark | Meaning (test profile vs readout) |', '|---|---|']
+        out += [f'| {mark} | {CHANGE_LABELS.get(mark, meaning)} |' for mark, meaning in MARKS.items()] + ['']
     euicc = report.euicc
     if euicc:
         out += ['## eUICC information', '', '| Field | Value |', '|---|---|']
@@ -229,15 +261,40 @@ def to_markdown(report: Report) -> str:
 
 def to_json(report: Report) -> Dict[str, Any]:
     comparison = report.diff.to_dict() if report.diff else None
-    if comparison is not None and report.differences_only:
+    if comparison is not None:
         comparison = dict(comparison)
-        comparison['rows'] = [row.to_dict() for row in report.comparison_rows()]
-        comparison['differences_only'] = True
+        comparison['sides'] = {
+            'test_profile': comparison.get('baseline'),
+            'readout_profile': comparison.get('profile'),
+            'test_profile_label': TEST_PROFILE_LABEL,
+            'readout_label': READOUT_LABEL,
+        }
+        comparison['difference_rows'] = [row.to_dict() for row in report.diff.differences()]
+        for row in comparison['difference_rows']:
+            match = next((item for item in report.diff.rows if item.key == row['key']), None)
+            if match:
+                row['difference'] = change_label(match)
+        if report.differences_only:
+            comparison['rows'] = [row.to_dict() for row in report.comparison_rows()]
+            for row in comparison['rows']:
+                match = next((item for item in report.diff.rows if item.key == row['key']), None)
+                if match:
+                    row['difference'] = change_label(match)
+            comparison['differences_only'] = True
+        else:
+            for row in comparison['rows']:
+                match = next((item for item in report.diff.rows if item.key == row['key']), None)
+                if match:
+                    row['difference'] = change_label(match)
     return {
         'app': APP_NAME,
         'generated': report.generated,
         'title': report.title,
         'differences_only': report.differences_only,
+        'sides': {
+            'test_profile_label': TEST_PROFILE_LABEL,
+            'readout_label': READOUT_LABEL,
+        },
         'comparison': comparison,
         'profile': serialize_profile(report.profile),
     }
@@ -253,12 +310,21 @@ def _write_csv(path: Path, header: List[str], rows: List[List[Any]]) -> None:
 def write_csv(report: Report, path: Path) -> List[Path]:
     written = []
     if report.diff is not None:
-        _write_csv(path, ['Mark', 'Path', 'Name', 'Application', 'Expected', 'Actual', 'Status', 'Critical',
-                          'Expected bytes', 'Actual bytes', 'Details'],
-                   [[row.mark, row.key, row.name, row.application, row.expected, row.actual, row.status,
-                     'yes' if row.critical else '', _plain(excerpt(row, 'expected')), _plain(excerpt(row, 'actual')),
-                     _detail_text(row)] for row in report.comparison_rows()])
+        _write_csv(path, ['Mark', 'Difference', 'Path', 'Name', 'Application',
+                          TEST_PROFILE_LABEL, READOUT_LABEL, 'Status', 'Critical',
+                          f'{TEST_PROFILE_LABEL} bytes', f'{READOUT_LABEL} bytes', 'Details'],
+                   [[row.mark, change_label(row), row.key, row.name, row.application, row.expected, row.actual,
+                     row.status, 'yes' if row.critical else '', _plain(excerpt(row, 'expected')),
+                     _plain(excerpt(row, 'actual')), _detail_text(row)] for row in report.comparison_rows()])
         written.append(path)
+        diffs_path = path.with_name(path.stem + '_differences.csv')
+        _write_csv(diffs_path, ['Mark', 'Difference', 'Path', 'Name',
+                                TEST_PROFILE_LABEL, READOUT_LABEL,
+                                f'{TEST_PROFILE_LABEL} bytes', f'{READOUT_LABEL} bytes', 'Details'],
+                   [[row.mark, change_label(row), row.key, row.name, row.expected, row.actual,
+                     _plain(excerpt(row, 'expected')), _plain(excerpt(row, 'actual')), _detail_text(row)]
+                    for row in report.diff.differences()])
+        written.append(diffs_path)
         summary = path.with_name(path.stem + '_summary.csv')
         _write_csv(summary, ['Item', 'Value'], [list(pair) for pair in summary_pairs(report)])
         written.append(summary)
@@ -320,34 +386,41 @@ def write_xlsx(report: Report, path: Path) -> None:
 
     if report.diff is not None:
         diff = report.diff
-        ws = sheet('Differences', ['Mark', 'Path', 'Name', 'Expected', 'Actual', 'Expected bytes', 'Actual bytes', 'Details'],
-                   [], [7, 26, 22, 28, 28, 60, 60, 70])
+        ws = sheet('Differences',
+                   ['Mark', 'Difference', 'Path', 'Name', TEST_PROFILE_LABEL, READOUT_LABEL,
+                    f'{TEST_PROFILE_LABEL} bytes', f'{READOUT_LABEL} bytes', 'Details'],
+                   [], [7, 36, 26, 22, 28, 28, 48, 48, 70])
         for row in diff.differences():
-            ws.append([row.mark, row.key, row.name, row.expected, row.actual,
+            ws.append([row.mark, change_label(row), row.key, row.name, row.expected, row.actual,
                        rich(excerpt(row, 'expected')), rich(excerpt(row, 'actual')), _detail_text(row)])
             ws.cell(ws.max_row, 1).fill = PatternFill('solid', fgColor=fills.get(row.mark, 'FFFFFFFF'))
         all_title = 'Differences only' if report.differences_only else 'All files'
-        ws = sheet(all_title, ['Mark', 'Path', 'Name', 'Application', 'Expected', 'Actual', 'Status', 'Critical', 'Details'],
-                   [], [7, 26, 22, 12, 28, 28, 18, 9, 80])
+        ws = sheet(all_title,
+                   ['Mark', 'Difference', 'Path', 'Name', 'Application', TEST_PROFILE_LABEL, READOUT_LABEL,
+                    'Status', 'Critical', 'Details'],
+                   [], [7, 36, 26, 22, 12, 28, 28, 18, 9, 70])
         for row in report.comparison_rows():
-            ws.append([row.mark, row.key, row.name, row.application, row.expected, row.actual, row.status,
-                       'yes' if row.critical else '', _detail_text(row)])
+            ws.append([row.mark, change_label(row), row.key, row.name, row.application, row.expected, row.actual,
+                       row.status, 'yes' if row.critical else '', _detail_text(row)])
             ws.cell(ws.max_row, 1).fill = PatternFill('solid', fgColor=fills.get(row.mark, 'FFFFFFFF'))
-        sheet('Critical files', ['Mark', 'File', 'Path', 'Status', 'Details'],
-              [[row.mark, CRITICAL_LABELS.get(row.key, row.name), row.key, row.status, _detail_text(row)]
-               for row in critical_rows(diff)], [7, 14, 22, 18, 90])
-        sheet('Applications', ['Mark', 'Application', 'Expected AID', 'Actual AID', 'In EF_DIR', 'Selected', 'Channel', 'Status'],
+        sheet('Critical files', ['Mark', 'Difference', 'File', 'Path', 'Status', 'Details'],
+              [[row.mark, change_label(row), CRITICAL_LABELS.get(row.key, row.name), row.key, row.status, _detail_text(row)]
+               for row in critical_rows(diff)], [7, 36, 14, 22, 18, 70])
+        sheet('Applications',
+              ['Mark', 'Application', f'{TEST_PROFILE_LABEL} AID', f'{READOUT_LABEL} AID',
+               'In EF_DIR', 'Selected', 'Channel', 'Status'],
               [[app['mark'], app['application'], app['expected_aid'], app['actual_aid'], str(app.get('in_ef_dir')),
                 str(app.get('selected')), str(app.get('channel')), app['status']] for app in diff.applications],
               [7, 12, 36, 36, 10, 10, 9, 20])
         if diff.variant_fit:
-            sheet('Baseline fit', ['Baseline', 'Differences', 'Same', 'Verdict', 'Best'],
+            sheet('Baseline fit', ['Test profile variant', 'Differences', 'Same', 'Verdict', 'Best'],
                   [[item['baseline'], item['differences'], item['same'], item['verdict'], 'yes' if item['best'] else '']
                    for item in diff.variant_fit], [50, 12, 8, 22, 6])
         if diff.secrets:
             sheet('Secrets', ['Mark', 'Element', 'Result'], [['■', item['element'], item['status']] for item in diff.secrets],
                   [7, 30, 16])
-        sheet('Legend', ['Mark', 'Meaning'], [[mark, meaning] for mark, meaning in MARKS.items()], [7, 60])
+        sheet('Legend', ['Mark', 'Meaning (test profile vs readout)'],
+              [[mark, CHANGE_LABELS.get(mark, meaning)] for mark, meaning in MARKS.items()], [7, 60])
     if report.euicc:
         sheet('eUICC', ['Field', 'Value'], [list(pair) for pair in report.euicc], [36, 100])
     rows = report.inventory
@@ -418,27 +491,30 @@ def write_docx(report: Report, path: Path) -> None:
         table(['Mark', 'File', 'Path', 'Status', 'Details'],
               [[r.mark, CRITICAL_LABELS.get(r.key, r.name), r.key, r.status, _detail_text(r)] for r in critical_rows(diff)])
         doc.add_heading('Applications', 1)
-        table(['Mark', 'Application', 'Expected AID', 'Actual AID', 'In EF_DIR', 'Channel', 'Status'],
+        table(['Mark', 'Application', f'{TEST_PROFILE_LABEL} AID', f'{READOUT_LABEL} AID', 'In EF_DIR', 'Channel', 'Status'],
               [[a['mark'], a['application'], a['expected_aid'], a['actual_aid'], a.get('in_ef_dir'), a.get('channel'), a['status']]
                for a in diff.applications])
-        doc.add_heading('Differences', 1)
+        doc.add_heading('Differences — test profile vs readout', 1)
+        doc.add_paragraph(
+            f'Each row marks where the {READOUT_LABEL.lower()} differs from the {TEST_PROFILE_LABEL.lower()}.')
         differences = diff.differences()
         if differences:
             doc.add_paragraph('Differing bytes are shown in red.')
-            table(['Mark', 'Path', 'Name', 'Expected', 'Actual', 'Details'],
-                  [[r.mark, r.key, r.name, [(r.expected + '\n', False)] + excerpt(r, 'expected'),
+            table(['Mark', 'Difference', 'Path', 'Name', TEST_PROFILE_LABEL, READOUT_LABEL, 'Details'],
+                  [[r.mark, change_label(r), r.key, r.name, [(r.expected + '\n', False)] + excerpt(r, 'expected'),
                     [(r.actual + '\n', False)] + excerpt(r, 'actual'), _detail_text(r)] for r in differences])
         else:
             doc.add_paragraph('No differences.')
         if diff.secrets:
             doc.add_heading('Secret profile elements', 1)
             table(['Mark', 'Element', 'Result'], [['■', s['element'], s['status']] for s in diff.secrets])
-        doc.add_heading('Differences only' if report.differences_only else 'All files', 1)
-        table(['Mark', 'Path', 'Name', 'Expected', 'Actual', 'Status', 'Details'],
-              [[r.mark, r.key, r.name, r.expected, r.actual, r.status, _detail_text(r)]
+        doc.add_heading('Differences only' if report.differences_only else 'All files (test profile vs readout)', 1)
+        table(['Mark', 'Difference', 'Path', 'Name', TEST_PROFILE_LABEL, READOUT_LABEL, 'Status', 'Details'],
+              [[r.mark, change_label(r), r.key, r.name, r.expected, r.actual, r.status, _detail_text(r)]
                for r in report.comparison_rows()])
         doc.add_heading('Legend', 1)
-        table(['Mark', 'Meaning'], list(MARKS.items()))
+        table(['Mark', 'Meaning (test profile vs readout)'],
+              [[mark, CHANGE_LABELS.get(mark, meaning)] for mark, meaning in MARKS.items()])
     if report.euicc:
         doc.add_heading('eUICC information', 1)
         table(['Field', 'Value'], report.euicc)
@@ -517,21 +593,25 @@ def write_pptx(report: Report, path: Path) -> None:
     box.paragraphs[0].font.bold = True
     if diff:
         box.paragraphs[0].font.color.rgb = verdict_colors[diff.verdict]
-        for line in [VERDICT_TEXT[diff.verdict], f'Baseline: {diff.baseline_label}'] + diff.reasons[:5]:
+        for line in [VERDICT_TEXT[diff.verdict],
+                     f'{TEST_PROFILE_LABEL}: {diff.baseline_label}',
+                     f'{READOUT_LABEL}: {diff.profile_label}'] + diff.reasons[:4]:
             paragraph = box.add_paragraph()
             paragraph.text = line
             paragraph.font.size = Pt(16)
         counts = diff.counts()
-        add_table(slide, ['Mark', 'Meaning', 'Files'], [[m, MARKS[m], counts[m]] for m in MARKS], top=4.0,
-                  widths=[1.0, 9.5, 2.0], font=12)
+        add_table(slide, ['Mark', 'Meaning (test vs readout)', 'Files'],
+                  [[m, CHANGE_LABELS.get(m, MARKS[m]), counts[m]] for m in MARKS if counts[m]],
+                  top=4.0, widths=[1.0, 9.5, 2.0], font=12)
 
     if diff:
         slide = content_slide('Critical TS.48 files')
-        add_table(slide, ['Mark', 'File', 'Path', 'Status', 'Details'],
-                  [[r.mark, CRITICAL_LABELS.get(r.key, r.name), r.key, r.status, _detail_text(r)[:160]] for r in critical_rows(diff)],
-                  widths=[0.8, 1.6, 2.4, 1.8, 5.9])
+        add_table(slide, ['Mark', 'Difference', 'File', 'Path', 'Status'],
+                  [[r.mark, change_label(r)[:40], CRITICAL_LABELS.get(r.key, r.name), r.key, r.status]
+                   for r in critical_rows(diff)],
+                  widths=[0.7, 3.2, 1.4, 2.4, 4.8])
         slide = content_slide('Applications (USIM, ISIM, CSIM)')
-        add_table(slide, ['Mark', 'Application', 'Actual AID', 'In EF_DIR', 'Channel', 'Status'],
+        add_table(slide, ['Mark', 'Application', f'{READOUT_LABEL} AID', 'In EF_DIR', 'Channel', 'Status'],
                   [[a['mark'], a['application'], a['actual_aid'], a.get('in_ef_dir'), a.get('channel'), a['status']]
                    for a in diff.applications], widths=[0.8, 1.6, 4.6, 1.4, 1.2, 2.9])
         checks = (diff.rule_checks or {}).get('application_checks') or {}
@@ -544,14 +624,17 @@ def write_pptx(report: Report, path: Path) -> None:
                 box.add_paragraph().text = issue
         differences = diff.differences()
         for page, start in enumerate(range(0, min(len(differences), 36), 12), 1):
-            slide = content_slide(f'Top differences ({page})' if len(differences) > 12 else 'Top differences')
-            add_table(slide, ['Mark', 'Path', 'Expected', 'Actual', 'Details'],
-                      [[r.mark, r.key, [(r.expected + '  ', False)] + excerpt(r, 'expected', 16),
-                        [(r.actual + '  ', False)] + excerpt(r, 'actual', 16), _detail_text(r)[:120]]
-                       for r in differences[start:start + 12]], widths=[0.7, 2.6, 3.4, 3.4, 2.4], font=10)
+            slide = content_slide(
+                f'Test vs readout differences ({page})' if len(differences) > 12 else 'Test vs readout differences')
+            add_table(slide, ['Mark', 'Difference', 'Path', TEST_PROFILE_LABEL, READOUT_LABEL],
+                      [[r.mark, change_label(r)[:48], r.key,
+                        [(r.expected + '  ', False)] + excerpt(r, 'expected', 12),
+                        [(r.actual + '  ', False)] + excerpt(r, 'actual', 12)]
+                       for r in differences[start:start + 12]], widths=[0.7, 3.0, 2.4, 3.2, 3.2], font=10)
         if not differences:
-            slide = content_slide('Differences')
-            slide.shapes.add_textbox(Inches(0.5), Inches(1.6), Inches(12), Inches(1)).text_frame.text = 'No differences found.'
+            slide = content_slide('Differences — test profile vs readout')
+            slide.shapes.add_textbox(Inches(0.5), Inches(1.6), Inches(12), Inches(1)).text_frame.text = (
+                'No differences found between the test profile and the readout.')
     if report.euicc:
         slide = content_slide('eUICC information')
         add_table(slide, ['Field', 'Value'], [[k, v[:140]] for k, v in report.euicc[:16]], widths=[3.5, 9.0], font=10)
@@ -626,4 +709,5 @@ def export(report: Report, path: str, fmt: Optional[str] = None) -> List[Path]:
     return written
 
 
-__all__ = ['FORMATS', 'Report', 'export', 'to_markdown', 'to_json', 'excerpt', 'SecretLeakError', 'critical_rows']
+__all__ = ['FORMATS', 'Report', 'export', 'to_markdown', 'to_json', 'excerpt', 'SecretLeakError', 'critical_rows',
+           'TEST_PROFILE_LABEL', 'READOUT_LABEL', 'CHANGE_LABELS', 'change_label', 'summary_pairs']
