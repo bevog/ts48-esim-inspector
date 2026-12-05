@@ -98,8 +98,9 @@ def _run_job(kind: str, target, *args) -> None:
     threading.Thread(target=worker, daemon=True).start()
 
 
-def _scan_job(kind, options, pin, depth, include_euicc, baseline):
-    profile = svc.scan(kind, options, pin=pin, depth=depth, include_euicc=include_euicc,
+def _scan_job(kind, options, pin, depth, include_euicc, baseline, pin2=None, adm=None, adm_ref=None):
+    profile = svc.scan(kind, options, pin=pin, pin2=pin2, adm=adm, adm_ref=adm_ref,
+                       depth=depth, include_euicc=include_euicc,
                        progress=STATE.log, should_stop=STATE.cancel.is_set)
     _finish_load(profile, baseline)
 
@@ -231,8 +232,10 @@ class Handler(BaseHTTPRequestHandler):
                 if data.get('kind') == 'simulated' and data.get('upload'):
                     options['source'] = str(STATE.uploads.get(data['upload'], ''))
                 _run_job('scan', _scan_job, data.get('kind', 'pcsc'), options, data.get('pin') or None,
-                         data.get('depth', 'catalog'), bool(data.get('include_euicc', True)), data.get('baseline'))
-                data.pop('pin', None)
+                         data.get('depth', 'catalog'), bool(data.get('include_euicc', True)), data.get('baseline'),
+                         data.get('pin2') or None, data.get('adm') or None, data.get('adm_ref') or '0x0A')
+                for secret in ('pin', 'pin2', 'adm'):
+                    data.pop(secret, None)
                 return self._json({'started': True})
             if route == '/api/load':
                 if STATE.job.get('state') == 'running':

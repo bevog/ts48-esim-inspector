@@ -42,10 +42,25 @@
           <div id="depths"></div>
         </fieldset>
         <label class="check"><input type="checkbox" id="include-euicc" checked> Read eUICC information (EID, EUICCInfo, profile list)</label>
-        <label class="field">PIN (optional)
-          <input type="password" id="pin" autocomplete="off" inputmode="numeric" placeholder="Leave empty unless files are PIN-protected">
+        <label class="field">PIN1 (optional)
+          <input type="password" id="pin" autocomplete="off" inputmode="numeric" placeholder="4–8 digits if PIN1-protected">
         </label>
-        <p class="hint warn">Each wrong PIN uses up one attempt. The PIN is sent only in VERIFY and is never shown, logged or exported.</p>
+        <label class="field">PIN2 (optional)
+          <input type="password" id="pin2" autocomplete="off" inputmode="numeric" placeholder="4–8 digits if PIN2-protected">
+        </label>
+        <label class="field">ADM (optional)
+          <input type="password" id="adm" autocomplete="off" placeholder="16 hex digits or 4–8 digits">
+        </label>
+        <label class="field">ADM key ref
+          <select id="adm-ref">
+            <option value="0x0A" selected>0x0A (ADM1)</option>
+            <option value="0x0B">0x0B</option>
+            <option value="0x0C">0x0C</option>
+            <option value="0x0D">0x0D</option>
+            <option value="0x0E">0x0E</option>
+          </select>
+        </label>
+        <p class="hint warn">Each wrong PIN/ADM uses up one attempt. Values are sent only in VERIFY and are never shown, logged or exported.</p>
       </div>
 
       <div id="source-file" hidden>

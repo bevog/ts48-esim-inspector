@@ -2,12 +2,13 @@
 Read-only scan of a UICC / eUICC over any interface in ``transports``.
 
 Commands sent to the card are limited to SELECT, READ BINARY, READ RECORD, GET RESPONSE,
-STATUS, MANAGE CHANNEL (open/close), VERIFY (only when the user typed a PIN, to unlock
-reading) and STORE DATA with the exact ES10 read payloads listed in ``euicc.py``.
+STATUS, MANAGE CHANNEL (open/close), VERIFY (only when the user typed PIN1/PIN2/ADM, to
+unlock reading) and STORE DATA with the exact ES10 read payloads listed in ``euicc.py``.
 Nothing here updates, deletes, enables, disables or personalizes anything.
 """
 
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 try:
     from .euicc import ALLOWED_STORE_DATA, read_euicc
@@ -35,6 +36,59 @@ _ALLOWED_INS = {
     0xE2,  # STORE DATA, only the ES10 read payloads in ALLOWED_STORE_DATA
 }
 
+# Read-unlock VERIFY key references (ETSI TS 102 221 / common UICC practice).
+ALLOWED_VERIFY_P2 = {0x01, 0x02, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E}
+PIN1_REF, PIN2_REF = 0x01, 0x02
+DEFAULT_ADM_REF = 0x0A
+
+
+@dataclass
+class CardAuth:
+    """Optional credentials for read-only VERIFY. Values are never logged or exported."""
+
+    pin: Optional[str] = None
+    pin2: Optional[str] = None
+    adm: Optional[str] = None
+    adm_ref: int = DEFAULT_ADM_REF
+
+    def any(self) -> bool:
+        return bool(self.pin or self.pin2 or self.adm)
+
+
+def parse_adm_ref(value: Optional[Union[str, int]]) -> int:
+    if value is None or value == '':
+        return DEFAULT_ADM_REF
+    if isinstance(value, int):
+        ref = value
+    else:
+        text = str(value).strip().lower()
+        ref = int(text, 16) if text.startswith('0x') else int(text, 16)
+    if ref not in ALLOWED_VERIFY_P2 or ref in (PIN1_REF, PIN2_REF):
+        raise ValueError(f'ADM key ref must be one of 0x0A..0x0E (got 0x{ref:02X})')
+    return ref
+
+
+def normalize_auth(pin: Optional[str] = None, pin2: Optional[str] = None,
+                   adm: Optional[str] = None, adm_ref: Optional[Union[str, int]] = None,
+                   auth: Optional[CardAuth] = None) -> CardAuth:
+    if auth is not None:
+        return CardAuth(pin=auth.pin or None, pin2=auth.pin2 or None, adm=auth.adm or None,
+                        adm_ref=parse_adm_ref(auth.adm_ref))
+    return CardAuth(pin=pin or None, pin2=pin2 or None, adm=adm or None,
+                    adm_ref=parse_adm_ref(adm_ref))
+
+
+def _encode_verify_payload(value: str, *, kind: str) -> List[int]:
+    """Build the 8-byte VERIFY body. PIN kinds use digit nibbles; ADM may be hex."""
+    text = (value or '').strip().replace(' ', '')
+    if kind == 'adm' and len(text) == 16 and all(ch in '0123456789abcdefABCDEF' for ch in text):
+        return [int(text[index:index + 2], 16) for index in range(0, 16, 2)]
+    if not text.isdigit() or not 4 <= len(text) <= 8:
+        raise ValueError(f'{kind.upper()} must be 4 to 8 digits'
+                         + (' or a 16-digit hex ADM key' if kind == 'adm' else ''))
+    padded = (text + 'F' * 8)[:8]
+    return [int(padded[index:index + 2], 16) for index in range(0, 8, 2)]
+
 SCAN_DEPTHS = {
     'catalog': 'Known files (TS.48 reference plus the 3GPP/ETSI file catalog)',
     'full': 'Full discovery (probe every file ID in each DF)',
@@ -57,7 +111,9 @@ def list_pcsc_readers() -> List[str]:
 
 def read_from_interface(kind: str, options: Optional[Dict[str, Any]] = None, pin: Optional[str] = None,
                         progress: ProgressFn = None, depth: str = 'catalog', include_euicc: bool = True,
-                        should_stop: StopFn = None, reference=None) -> ProfileData:
+                        should_stop: StopFn = None, reference=None, pin2: Optional[str] = None,
+                        adm: Optional[str] = None, adm_ref: Optional[Union[str, int]] = None,
+                        auth: Optional[CardAuth] = None) -> ProfileData:
     """Open an interface, scan the card read-only, and close the interface."""
     try:
         transport = open_transport(kind, options or {})
@@ -68,8 +124,9 @@ def read_from_interface(kind: str, options: Optional[Dict[str, Any]] = None, pin
         return profile
     try:
         _progress(progress, f'Interface: {transport.description}')
-        profile = read_profile_from_card(transport, reference=reference, pin=pin, progress=progress,
-                                         depth=depth, include_euicc=include_euicc, should_stop=should_stop)
+        profile = read_profile_from_card(
+            transport, reference=reference, pin=pin, pin2=pin2, adm=adm, adm_ref=adm_ref, auth=auth,
+            progress=progress, depth=depth, include_euicc=include_euicc, should_stop=should_stop)
         profile.source_type = kind
         profile.source_path = transport.description
         profile.interface = transport.description
@@ -96,16 +153,20 @@ def read_from_pcsc(reader_name: Optional[str] = None, pin: Optional[str] = None,
 
 def read_profile_from_card(transport, reference=None, pin: Optional[str] = None,
                            progress: ProgressFn = None, depth: str = 'catalog',
-                           include_euicc: bool = True, should_stop: StopFn = None) -> ProfileData:
+                           include_euicc: bool = True, should_stop: StopFn = None,
+                           pin2: Optional[str] = None, adm: Optional[str] = None,
+                           adm_ref: Optional[Union[str, int]] = None,
+                           auth: Optional[CardAuth] = None) -> ProfileData:
     """
     Scan the card behind ``transport`` (anything with ``transmit(apdu)``).
 
-    ``pin`` is optional, used once per channel for VERIFY, and never stored or logged.
+    Optional PIN1 / PIN2 / ADM are used only for VERIFY read-unlock and are never logged.
     """
     if reference is None:
         reference = load_reference()
+    credentials = normalize_auth(pin=pin, pin2=pin2, adm=adm, adm_ref=adm_ref, auth=auth)
     reader = UiccReader(transport, progress=progress, should_stop=should_stop)
-    scanner = _Scanner(reader, reference, depth, pin)
+    scanner = _Scanner(reader, reference, depth, credentials)
     profile = scanner.profile
     profile.source_type = 'card'
     profile.warnings.append(
@@ -119,6 +180,7 @@ def read_profile_from_card(transport, reference=None, pin: Optional[str] = None,
         return profile
 
     scanner.add_dir_record('MF', '3F00', 'MF', 'MF', 'MF', 0)
+    scanner.apply_auth(channel=0)
     scanner.scan_df(_Location(None, []), 'MF', 'MF', channel=0)
 
     discovered = []
@@ -160,7 +222,7 @@ def read_profile_from_card(transport, reference=None, pin: Optional[str] = None,
     }
     profile.warnings.extend(reader.notes)
     profile.raw_data = {'command_log': reader.command_log,
-                        'note': 'PIN values are never written to this log.'}
+                        'note': 'PIN1/PIN2/ADM values are never written to this log.'}
     return profile
 
 
@@ -176,14 +238,20 @@ class _Location:
 
 
 class _Scanner:
-    def __init__(self, reader: 'UiccReader', reference, depth: str, pin: Optional[str]):
+    def __init__(self, reader: 'UiccReader', reference, depth: str, auth: Optional[CardAuth]):
         self.reader = reader
         self.reference = reference
         self.depth = depth if depth in SCAN_DEPTHS else 'catalog'
-        self.pin = pin
+        self.auth = auth or CardAuth()
         self.profile = ProfileData()
         self.dfs_scanned: List[str] = []
         self.reference_by_key = _reference_catalog(reference)
+
+    def apply_auth(self, channel: int) -> None:
+        """VERIFY any supplied PIN1 / PIN2 / ADM on ``channel`` (read unlock only)."""
+        if not self.auth.any():
+            return
+        self.reader.verify_auth(self.auth, channel)
 
     # ---- records -----------------------------------------------------
     def add_dir_record(self, key: str, fid: str, name: str, app: str, kind: str, channel: int,
@@ -317,8 +385,7 @@ class _Scanner:
             return
         key = f'ADF.{app_name}'
         self.add_dir_record(key, record['file_id'] or '7FFF', f'ADF_{app_name}', app_name, 'ADF', channel, full_aid)
-        if self.pin:
-            reader.verify_pin(self.pin, channel)
+        self.apply_auth(channel)
         self.scan_df(_Location(bytes.fromhex(full_aid), []), key, app_name, channel)
         if channel:
             reader.close_channel(channel)
@@ -389,7 +456,7 @@ class UiccReader:
         self.last_select_data: List[int] = []
         self.select_count = 0
         self._channels: List[int] = []
-        self._verified = set()
+        self._verified: Dict[int, Set[int]] = {}
         self._p1_ef = 0x02
 
     def check_stop(self) -> None:
@@ -403,7 +470,7 @@ class UiccReader:
         ins, p1, p2 = apdu[1], apdu[2], apdu[3]
         if ins not in _ALLOWED_INS:
             raise RuntimeError(f'Refusing non-read instruction INS={ins:02X}')
-        if ins == 0x20 and p1 != 0x00:
+        if ins == 0x20 and (p1 != 0x00 or p2 not in ALLOWED_VERIFY_P2):
             raise RuntimeError('Refusing VERIFY variant that is not a read-access check')
         if ins == 0x70 and p1 not in (0x00, 0x80):
             raise RuntimeError('Refusing MANAGE CHANNEL variant other than open or close')
@@ -502,7 +569,7 @@ class UiccReader:
         if channel not in self._channels:
             return
         self._channels.remove(channel)
-        self._verified.discard(channel)
+        self._verified.pop(channel, None)
         if getattr(self.transport, 'native_channels', False):
             self.transport.close_logical_channel(channel)
         else:
@@ -513,19 +580,41 @@ class UiccReader:
             self.close_channel(channel)
 
     def verify_pin(self, pin: str, channel: int) -> bool:
-        if channel in self._verified:
+        """Backward-compatible PIN1 VERIFY."""
+        return self.verify_key(PIN1_REF, pin, channel, kind='pin')
+
+    def verify_auth(self, auth: CardAuth, channel: int) -> None:
+        if auth.pin:
+            self.verify_key(PIN1_REF, auth.pin, channel, kind='pin')
+        if auth.pin2:
+            self.verify_key(PIN2_REF, auth.pin2, channel, kind='pin2')
+        if auth.adm:
+            self.verify_key(auth.adm_ref, auth.adm, channel, kind='adm')
+
+    def verify_key(self, key_ref: int, value: str, channel: int, *, kind: str) -> bool:
+        done = self._verified.setdefault(channel, set())
+        if key_ref in done:
             return True
-        if not pin or not pin.isdigit() or not 4 <= len(pin) <= 8:
-            self.notes.append('PIN was not used (expected 4 to 8 digits).')
+        if key_ref not in ALLOWED_VERIFY_P2:
+            self.notes.append(f'Refused VERIFY with unsupported key ref 0x{key_ref:02X}.')
             return False
-        padded = (pin + 'F' * 8)[:8]
-        body = [int(padded[index:index + 2], 16) for index in range(0, 8, 2)]
-        _progress(self.progress, f'VERIFY read access on channel {channel} (PIN not logged)')
-        _data, sw1, _ = self.tx([_cla(channel), 0x20, 0x00, 0x01, 0x08, *body], secret=True)
+        try:
+            body = _encode_verify_payload(value, kind=kind)
+        except ValueError as exc:
+            self.notes.append(str(exc))
+            return False
+        label = {'pin': 'PIN1', 'pin2': 'PIN2', 'adm': f'ADM(0x{key_ref:02X})'}.get(kind, kind.upper())
+        _progress(self.progress, f'VERIFY {label} on channel {channel} (value not logged)')
+        _data, sw1, sw2 = self.tx([_cla(channel), 0x20, 0x00, key_ref, 0x08, *body], secret=True)
         if _ok(sw1):
-            self._verified.add(channel)
+            done.add(key_ref)
             return True
-        self.notes.append(f'VERIFY did not succeed (SW={self.last_sw}). Protected files stay unread.')
+        if sw1 == 0x63 and (sw2 & 0xF0) == 0xC0:
+            self.notes.append(
+                f'{label} VERIFY failed (SW={self.last_sw}); {sw2 & 0x0F} tries remaining. '
+                'Protected files stay unread.')
+        else:
+            self.notes.append(f'{label} VERIFY did not succeed (SW={self.last_sw}). Protected files stay unread.')
         return False
 
     def store_data(self, payload: bytes, channel: int) -> Tuple[List[int], str]:

@@ -113,10 +113,22 @@ class InspectorGUI:
             ttk.Radiobutton(self.card_frame, text=label, value=key, variable=self.depth).pack(anchor=tk.W)
         self.include_euicc = tk.BooleanVar(value=True)
         ttk.Checkbutton(self.card_frame, text='Read eUICC information (EID, EUICCInfo, profiles)', variable=self.include_euicc).pack(anchor=tk.W, pady=(4, 0))
-        ttk.Label(self.card_frame, text='PIN (optional)').pack(anchor=tk.W, pady=(6, 0))
+        ttk.Label(self.card_frame, text='PIN1 (optional)').pack(anchor=tk.W, pady=(6, 0))
         self.pin = ttk.Entry(self.card_frame, show='•')
         self.pin.pack(fill=tk.X)
-        ttk.Label(self.card_frame, text='Each wrong PIN uses one attempt. The PIN is never shown, logged or exported.',
+        ttk.Label(self.card_frame, text='PIN2 (optional)').pack(anchor=tk.W, pady=(6, 0))
+        self.pin2 = ttk.Entry(self.card_frame, show='•')
+        self.pin2.pack(fill=tk.X)
+        ttk.Label(self.card_frame, text='ADM (optional)').pack(anchor=tk.W, pady=(6, 0))
+        self.adm = ttk.Entry(self.card_frame, show='•')
+        self.adm.pack(fill=tk.X)
+        ttk.Label(self.card_frame, text='ADM key ref').pack(anchor=tk.W, pady=(6, 0))
+        self.adm_ref = ttk.Combobox(self.card_frame, state='readonly',
+                                    values=['0x0A', '0x0B', '0x0C', '0x0D', '0x0E'], width=12)
+        self.adm_ref.set('0x0A')
+        self.adm_ref.pack(anchor=tk.W)
+        ttk.Label(self.card_frame,
+                  text='Each wrong PIN/ADM uses one attempt. Values are sent only in VERIFY and never shown, logged or exported.',
                   style='Small.TLabel', wraplength=300).pack(anchor=tk.W)
 
         self.file_frame = ttk.Frame(source)
@@ -397,8 +409,14 @@ class InspectorGUI:
                 kind = self._interface_kind()
                 options = {name: var.get() for name, var in self.option_vars.items()}
                 pin = self.pin.get() or None
+                pin2 = self.pin2.get() or None
+                adm = self.adm.get() or None
+                adm_ref = self.adm_ref.get() or '0x0A'
                 self.pin.delete(0, tk.END)
-                args = ('scan', kind, options, pin, self.depth.get(), self.include_euicc.get(), baseline)
+                self.pin2.delete(0, tk.END)
+                self.adm.delete(0, tk.END)
+                args = ('scan', kind, options, pin, pin2, adm, adm_ref, self.depth.get(),
+                        self.include_euicc.get(), baseline)
             else:
                 path = self.source_path.get().strip()
                 if not path or not Path(path).exists():
@@ -434,8 +452,9 @@ class InspectorGUI:
         log = lambda message: self.events.put(('log', message))  # noqa: E731
         try:
             if action == 'scan':
-                kind, options, pin, depth, include_euicc, baseline = args
-                profile = svc.scan(kind, options, pin=pin, depth=depth, include_euicc=include_euicc,
+                kind, options, pin, pin2, adm, adm_ref, depth, include_euicc, baseline = args
+                profile = svc.scan(kind, options, pin=pin, pin2=pin2, adm=adm, adm_ref=adm_ref,
+                                   depth=depth, include_euicc=include_euicc,
                                    progress=log, should_stop=self.cancel.is_set)
             else:
                 path, baseline = args
