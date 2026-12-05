@@ -65,6 +65,7 @@ src = [
   "web/*",
   "reference_data/*.json",
   "reference_data/*.md",
+  "docs/*.md",
 ]
 
 [tool.pytest.ini_options]

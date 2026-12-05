@@ -70,10 +70,28 @@ def saved_scan(tmp_path):
 def test_static_page_and_meta(server):
     status, data, headers = request(server, 'GET', '/')
     assert status == 200 and b'TS.48 eSIM Profile Inspector' in data
+    assert b'Using' in data
     assert 'default-src' in headers['Content-Security-Policy']
     meta = json.loads(request(server, 'GET', '/api/meta')[1])
     assert set(meta['interfaces']) == {'pcsc', 'at', 'spi', 'i2c', 'i3c', 'simulated'}
     assert set(meta['formats']) == {'md', 'json', 'xlsx', 'csv', 'docx', 'pptx'}
+
+
+def test_help_catalog_and_manual_pages(server):
+    status, data, _ = request(server, 'GET', '/api/help')
+    assert status == 200
+    help_data = json.loads(data)
+    assert len(help_data['topics']) >= 6
+    assert help_data['topics'][0]['manual_url'].startswith('/manual#')
+
+    status, page, headers = request(server, 'GET', '/manual')
+    assert status == 200
+    assert 'text/html' in headers.get('Content-Type', '')
+    assert b'User Manual' in page or b'TS.48' in page
+
+    status, md, headers = request(server, 'GET', '/manual.md')
+    assert status == 200
+    assert b'Using menu and User Manual' in md
 
 
 def test_foreign_host_is_refused(server):

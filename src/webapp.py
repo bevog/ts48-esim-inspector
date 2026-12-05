@@ -29,6 +29,9 @@ try:
     from .diff import MARKS
     from .euicc import euicc_rows
     from .exporters import SecretLeakError
+    from .help_topics import help_catalog
+    from .manual_view import render_user_manual
+    from .paths import find_user_manual
     from .security import redact_file_for_display
 except ImportError:
     import app_service as svc
@@ -36,6 +39,9 @@ except ImportError:
     from diff import MARKS
     from euicc import euicc_rows
     from exporters import SecretLeakError
+    from help_topics import help_catalog
+    from manual_view import render_user_manual
+    from paths import find_user_manual
     from security import redact_file_for_display
 
 WEB_DIR = Path(__file__).resolve().parent / 'web'
@@ -227,6 +233,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if route == '/api/meta':
                 return self._json(self._meta())
+            if route == '/api/help':
+                return self._json(help_catalog())
             if route == '/api/devices':
                 return self._json({'devices': svc.list_devices(query.get('kind', ''))})
             if route == '/api/job':
@@ -253,6 +261,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self._error('Expired download', 404)
                 return self._send(200, path.read_bytes(), mimetypes.guess_type(path.name)[0] or 'application/octet-stream',
                                   {'Content-Disposition': f'attachment; filename="{path.name}"'})
+            if route == '/manual':
+                manual = find_user_manual()
+                if not manual.is_file():
+                    return self._error('User Manual not found', 404)
+                page = render_user_manual(manual)
+                return self._send(200, page.encode('utf-8'), 'text/html; charset=utf-8')
+            if route == '/manual.md':
+                manual = find_user_manual()
+                if not manual.is_file():
+                    return self._error('User Manual not found', 404)
+                return self._send(200, manual.read_bytes(), 'text/markdown; charset=utf-8',
+                                  {'Content-Disposition': 'inline; filename="USER_MANUAL.md"'})
             return self._static(route)
         except Exception as exc:
             return self._error(str(exc), 500)

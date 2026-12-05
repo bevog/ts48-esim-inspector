@@ -98,11 +98,98 @@ async function init() {
   $('#show-missing').addEventListener('change', renderFiles);
   $('#drawer-close').addEventListener('click', () => { $('#drawer').hidden = true; });
   $('#drawer').addEventListener('click', (event) => { if (event.target.id === 'drawer') $('#drawer').hidden = true; });
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') $('#drawer').hidden = true; });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      $('#drawer').hidden = true;
+      $('#help-drawer').hidden = true;
+      closeUsingMenu();
+    }
+    if (event.key === 'F1') {
+      event.preventDefault();
+      openUsingMenu();
+    }
+  });
+
+  await setupUsingMenu();
 
   const job = await api('/api/job');
   if (job.state === 'running') startPolling();
   await refreshAll();
+}
+
+async function setupUsingMenu() {
+  const help = await api('/api/help');
+  state.help = help;
+  const box = $('#using-topics');
+  box.replaceChildren();
+  for (const topic of help.topics) {
+    box.append(el(
+      'button',
+      { type: 'button', class: 'using-topic', onclick: () => showHelpTopic(topic.id) },
+      el('strong', {}, topic.title),
+      el('span', {}, topic.summary),
+    ));
+  }
+  const toggle = $('#using-toggle');
+  toggle.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const open = $('#using-panel').hidden;
+    if (open) openUsingMenu();
+    else closeUsingMenu();
+  });
+  document.addEventListener('click', (event) => {
+    if (!$('#using-menu').contains(event.target)) closeUsingMenu();
+  });
+  $('#help-close').addEventListener('click', () => { $('#help-drawer').hidden = true; });
+  $('#help-drawer').addEventListener('click', (event) => {
+    if (event.target.id === 'help-drawer') $('#help-drawer').hidden = true;
+  });
+}
+
+function openUsingMenu() {
+  $('#using-panel').hidden = false;
+  $('#using-toggle').setAttribute('aria-expanded', 'true');
+}
+
+function closeUsingMenu() {
+  $('#using-panel').hidden = true;
+  $('#using-toggle').setAttribute('aria-expanded', 'false');
+}
+
+function renderHelpMarkdown(text) {
+  // Tiny subset for topic bodies: paragraphs and pipe tables.
+  const blocks = String(text || '').trim().split(/\n\n+/);
+  const nodes = [];
+  for (const block of blocks) {
+    const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
+    if (lines.length >= 2 && lines.every((line) => line.startsWith('|'))) {
+      const rows = lines.filter((line) => !/^\|?\s*[:\-|= ]+\|/.test(line));
+      const table = el('table');
+      rows.forEach((line, index) => {
+        const cells = line.replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+        const tr = el('tr');
+        cells.forEach((cell) => tr.append(el(index === 0 ? 'th' : 'td', {}, cell)));
+        table.append(tr);
+      });
+      nodes.push(table);
+      continue;
+    }
+    nodes.push(el('p', {}, block));
+  }
+  return nodes;
+}
+
+function showHelpTopic(topicId) {
+  const topic = (state.help && state.help.topics || []).find((item) => item.id === topicId);
+  if (!topic) return;
+  closeUsingMenu();
+  $('#help-title').textContent = topic.title;
+  $('#help-summary').textContent = topic.summary;
+  $('#help-body').replaceChildren(...renderHelpMarkdown(topic.body));
+  const link = $('#help-manual-link');
+  link.href = topic.manual_url || '/manual';
+  link.textContent = 'Open this section in the User Manual';
+  $('#help-drawer').hidden = false;
 }
 
 function setSource(source) {

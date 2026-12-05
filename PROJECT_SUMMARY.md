@@ -6,6 +6,7 @@
 
 ```
           Desktop GUI (gui.py)   Browser GUI (webapp.py + web/)   CLI (cli.py)
+           Using/Help + F1          Using ▾ + /manual              |
                      \                    |                      /
                       +------------ app_service.py -------------+
                       |                   |                     |

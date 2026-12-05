@@ -761,10 +761,15 @@ The browser GUI is served by the app on `127.0.0.1:48148` and is reachable only 
 
 #### Power User Tips
 
+**Using menu / User Manual:**
+- **F1** or **Using** — short guides for marks, baselines, interfaces, security, export, troubleshooting
+- Each topic opens the matching section of this User Manual (`/manual` in the browser GUI)
+
 **Keyboard Shortcuts (varies by platform):**
-- **Ctrl+F / Cmd+F** — Search within comparison results (browser GUI)
-- **Ctrl+C / Cmd+C** — Copy selected file content
-- **Escape** — Cancel current operation
+- **F1** — Open Using help
+- **Escape** — Close help drawer / file drawer
+- **Ctrl+F / Cmd+F** — Browser find within the page
+- **Ctrl+C / Cmd+C** — Copy selected text
 
 **Workflow Optimization:**
 1. **Use "Compare again"** — Re-run comparison with different baseline without re-reading card
@@ -1888,13 +1893,18 @@ log_validation('validation_history.db', 'PROFILE_001', 'MATCH', 'report.json')
 
 | Action | Desktop GUI | Browser GUI |
 |---|---|---|
-| **Search files** | Ctrl+F | Ctrl+F |
-| **Copy selection** | Ctrl+C | Ctrl+C |
-| **Export** | Ctrl+E | Ctrl+E (some browsers) |
-| **Cancel operation** | Escape | Escape |
-| **Refresh reader list** | F5 | F5 |
-| **Switch tabs** | Ctrl+Tab | Ctrl+Tab |
-| **Open help** | F1 | F1 |
+| **Open Using help** | F1 (also **Using** / **Help** menus) | F1 (also **Using ▾** in the top bar) |
+| **Close help / drawer** | Escape | Escape |
+| **Cancel operation** | Cancel button | Cancel button / Escape closes overlays |
+| **Search in page** | OS / widget find where available | Browser find (Ctrl+F / Cmd+F) |
+| **Copy selection** | Ctrl+C / Cmd+C | Ctrl+C / Cmd+C |
+
+### Using menu and User Manual
+
+Both GUIs include a **Using** menu with short guides (quick start, difference marks, baselines, interfaces, security, export, troubleshooting, CLI). Each topic links into the matching section of this User Manual.
+
+- **Desktop:** menu bar → **Using** or **Help → Using the Inspector** (F1). **User Manual…** opens `docs/USER_MANUAL.md` (and `/manual` if the browser GUI is already running).
+- **Browser:** **Using ▾** in the header. **Open User Manual** serves a rendered copy at `http://127.0.0.1:48148/manual` (Markdown also at `/manual.md`).
 
 ### File Organization Best Practices
 

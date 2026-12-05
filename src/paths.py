@@ -61,3 +61,19 @@ def project_root() -> Optional[Path]:
     if (root / 'reference_data').exists() or (root / 'tests').exists():
         return root
     return None
+
+
+def docs_roots() -> list[Path]:
+    """Folders that may hold ``USER_MANUAL.md``."""
+    return _unique([
+        _MODULE_DIR.parent / 'docs',
+        _MODULE_DIR / 'docs',
+    ])
+
+
+def find_user_manual() -> Path:
+    for root in docs_roots():
+        candidate = root / 'USER_MANUAL.md'
+        if candidate.is_file():
+            return candidate
+    return docs_roots()[0] / 'USER_MANUAL.md'
