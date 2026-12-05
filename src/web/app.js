@@ -39,6 +39,11 @@ function showError(message) {
   box.hidden = !message;
 }
 
+function setSessionStatus(text) {
+  const node = $('#session-status');
+  if (node && text) node.textContent = text;
+}
+
 // ---------------------------------------------------------------- setup
 async function init() {
   state.meta = await api('/api/meta');
@@ -241,7 +246,9 @@ async function poll() {
     const job = await api(`/api/job?since=${state.logSeen}`);
     if (job.log.length) {
       $('#log').textContent += job.log.join('\n') + '\n';
-      $('#progress-line').textContent = job.log[job.log.length - 1];
+      const line = job.log[job.log.length - 1];
+      $('#progress-line').textContent = line;
+      setSessionStatus(line);
     }
     state.logSeen = job.log_total;
     if (job.state !== 'running') {
@@ -259,7 +266,9 @@ async function poll() {
 
 function setBusy(busy) {
   $('#progress').hidden = !busy;
-  $('#progress-title').textContent = state.source === 'card' ? 'Reading the card (read-only)…' : 'Opening the file…';
+  const title = state.source === 'card' ? 'Reading the card (read-only)…' : 'Opening the file…';
+  $('#progress-title').textContent = title;
+  if (busy) setSessionStatus(title);
   $('#run').disabled = busy;
   $('#cancel').hidden = !busy || state.source !== 'card';
 }
@@ -273,6 +282,10 @@ async function refreshAll() {
   const hasProfile = state.profile && state.profile.source;
   $$('#exports button').forEach((button) => { button.disabled = !hasProfile; });
   $('#recompare').disabled = !hasProfile;
+  if (hasProfile) {
+    const edited = state.profile.edited ? ` · offline edits (${(state.profile.edited_keys || []).length})` : '';
+    setSessionStatus(`Loaded ${state.profile.source}${edited}`);
+  }
 }
 
 // ---------------------------------------------------------------- rendering
