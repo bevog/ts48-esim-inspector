@@ -16,6 +16,21 @@
     </div>
   </div>
   <div class="topbar-actions">
+    <div class="using-menu" id="tools-menu">
+      <button type="button" class="ghost using-toggle" id="tools-toggle" aria-haspopup="true" aria-expanded="false">Tools ▾</button>
+      <div class="using-panel" id="tools-panel" hidden>
+        <div class="using-panel-head">
+          <strong>Tools</strong>
+          <span class="hint">Inspect, search, self-test</span>
+        </div>
+        <div class="using-topics">
+          <button type="button" class="using-topic" id="tool-inspect"><strong>Inspect current profile</strong><span>File counts, critical TS.48 files, apps</span></button>
+          <button type="button" class="using-topic" id="tool-find"><strong>Find files</strong><span>Search path / name / file ID</span></button>
+          <button type="button" class="using-topic" id="tool-copy-verdict"><strong>Copy verdict</strong><span>Clipboard summary for tickets</span></button>
+          <button type="button" class="using-topic" id="tool-self-test"><strong>Run offline self-test</strong><span>Reference, manual, compare, redaction</span></button>
+        </div>
+      </div>
+    </div>
     <div class="using-menu" id="using-menu">
       <button type="button" class="ghost using-toggle" id="using-toggle" aria-haspopup="true" aria-expanded="false">Using ▾</button>
       <div class="using-panel" id="using-panel" hidden>

@@ -83,6 +83,7 @@ def test_help_catalog_and_manual_pages(server):
     help_data = json.loads(data)
     assert len(help_data['topics']) >= 6
     assert help_data['topics'][0]['manual_url'].startswith('/manual#')
+    assert any(topic['id'] == 'tools' for topic in help_data['topics'])
 
     status, page, headers = request(server, 'GET', '/manual')
     assert status == 200
@@ -92,6 +93,20 @@ def test_help_catalog_and_manual_pages(server):
     status, md, headers = request(server, 'GET', '/manual.md')
     assert status == 200
     assert b'Using menu and User Manual' in md
+
+    status, data, _ = request(server, 'GET', '/')
+    assert b'Tools' in data
+
+    status, data, _ = request(server, 'GET', '/api/self-test')
+    assert status == 200
+    report = json.loads(data)
+    assert report['ok'] is True
+    assert report['passed'] == report['total']
+
+
+def test_inspect_and_find_require_profile(server):
+    assert request(server, 'GET', '/api/inspect')[0] == 404
+    assert request(server, 'GET', '/api/find?q=GID')[0] == 404
 
 
 def test_foreign_host_is_refused(server):

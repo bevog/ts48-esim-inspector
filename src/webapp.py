@@ -235,6 +235,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(self._meta())
             if route == '/api/help':
                 return self._json(help_catalog())
+            if route == '/api/self-test':
+                return self._json(svc.run_self_tests())
+            if route == '/api/inspect':
+                if STATE.profile is None:
+                    return self._error('Read a card or load a file first', 404)
+                return self._json(svc.inspect_profile(STATE.profile))
+            if route == '/api/find':
+                if STATE.profile is None:
+                    return self._error('Read a card or load a file first', 404)
+                return self._json({'query': query.get('q', ''), 'hits': svc.find_files(STATE.profile, query.get('q', ''))})
             if route == '/api/devices':
                 return self._json({'devices': svc.list_devices(query.get('kind', ''))})
             if route == '/api/job':
