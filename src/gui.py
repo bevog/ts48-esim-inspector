@@ -24,6 +24,10 @@ try:
     from .exporters import SecretLeakError
     from .security import redact_file_for_display
     from .uicc_names import is_sensitive_key
+    from .ui_theme import (
+        ACCENT, EDITED_BG, HEADER_BG, HEADER_FG, HEADER_MUTED, LINE, MONO_FONT, MONO_FONT_LG,
+        PANEL, SECRET_FG, TAG_COLORS, VERDICT_COLORS, WARN, WORKSPACE, apply_ttk_theme,
+    )
 except ImportError:
     import app_service as svc
     from card_reader import inventory_rows
@@ -32,20 +36,23 @@ except ImportError:
     from exporters import SecretLeakError
     from security import redact_file_for_display
     from uicc_names import is_sensitive_key
+    from ui_theme import (
+        ACCENT, EDITED_BG, HEADER_BG, HEADER_FG, HEADER_MUTED, LINE, MONO_FONT, MONO_FONT_LG,
+        PANEL, SECRET_FG, TAG_COLORS, VERDICT_COLORS, WARN, WORKSPACE, apply_ttk_theme,
+    )
 
 APP_TITLE = 'TS.48 eSIM Profile Inspector'
 FILE_TYPES = [('Dumps and packages', '*.json *.txt *.hex *.der *.upp *.bin *.zip'), ('All files', '*.*')]
 DIFF_MARKS = ('≠', '−', '+')
-TAG_COLORS = {'≠': '#fdeceb', '−': '#fff4dd', '+': '#eaf1ff', '🔒': '#f1f1f1', '■': '#f4ecff'}
-VERDICT_COLORS = {'MATCH': '#1e7b3c', 'DIFFERS': '#c0261c', 'INCOMPLETE EVIDENCE': '#9a5b00'}
 
 
 class InspectorGUI:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title(APP_TITLE)
-        width = min(1280, root.winfo_screenwidth() - 40)
-        height = min(820, root.winfo_screenheight() - 80)
+        root.configure(bg=WORKSPACE)
+        width = min(1360, root.winfo_screenwidth() - 40)
+        height = min(880, root.winfo_screenheight() - 80)
         root.geometry(f'{width}x{height}')
         root.minsize(min(980, width), min(560, height))
         self.profile = None
@@ -56,38 +63,69 @@ class InspectorGUI:
         self.option_vars: Dict[str, tk.StringVar] = {}
         self.diff_rows: Dict[str, Dict[str, Any]] = {}
 
-        style = ttk.Style()
-        if 'vista' in style.theme_names():
-            style.theme_use('vista')
-        elif 'clam' in style.theme_names():
-            style.theme_use('clam')
-        style.configure('Verdict.TLabel', font=('Segoe UI', 16, 'bold'))
-        style.configure('Small.TLabel', foreground='#5d6b7e')
+        apply_ttk_theme(ttk.Style())
 
         self.status = tk.StringVar(value='Ready. Card access is read-only.')
-        ttk.Label(root, textvariable=self.status, relief=tk.SUNKEN, anchor=tk.W, padding=(6, 2)).pack(fill=tk.X, side=tk.BOTTOM)
-        paned = ttk.PanedWindow(root, orient=tk.HORIZONTAL)
+        self._build_header(root)
+        body = ttk.Frame(root, style='Workspace.TFrame')
+        body.pack(fill=tk.BOTH, expand=True)
+        work = ttk.PanedWindow(body, orient=tk.VERTICAL)
+        work.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        upper = ttk.Frame(work, style='Workspace.TFrame')
+        lower = ttk.LabelFrame(work, text='Session log', padding=2)
+        work.add(upper, weight=4)
+        work.add(lower, weight=1)
+
+        paned = ttk.PanedWindow(upper, orient=tk.HORIZONTAL)
         paned.pack(fill=tk.BOTH, expand=True)
         side_outer = ttk.Frame(paned)
-        canvas = tk.Canvas(side_outer, highlightthickness=0, width=340)
+        canvas = tk.Canvas(side_outer, highlightthickness=0, width=320, background=PANEL)
         side_scroll = ttk.Scrollbar(side_outer, orient=tk.VERTICAL, command=canvas.yview)
         canvas.configure(yscrollcommand=side_scroll.set)
         side_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        side = ttk.Frame(canvas, padding=8)
+        side = ttk.Frame(canvas, padding=6)
         window = canvas.create_window((0, 0), window=side, anchor='nw')
         side.bind('<Configure>', lambda _e: canvas.configure(scrollregion=canvas.bbox('all')))
         canvas.bind('<Configure>', lambda e: canvas.itemconfigure(window, width=e.width))
         canvas.bind('<Enter>', lambda _e: canvas.bind_all('<MouseWheel>', lambda e: canvas.yview_scroll(int(-e.delta / 120), 'units')))
         canvas.bind('<Leave>', lambda _e: canvas.unbind_all('<MouseWheel>'))
-        main = ttk.Frame(paned, padding=(4, 8, 8, 8))
+        main = ttk.Frame(paned, padding=(4, 4, 4, 4))
         paned.add(side_outer, weight=0)
         paned.add(main, weight=1)
         self._build_sidebar(side)
         self._build_main(main)
+        self._build_log_dock(lower)
+        ttk.Label(root, textvariable=self.status, style='Status.TLabel', anchor=tk.W, padding=(8, 3)).pack(fill=tk.X, side=tk.BOTTOM)
         self.status.set('Ready. Card access is read-only.')
         self.root.after(100, self._drain_events)
         self._render_all()
+
+    def _build_header(self, root: tk.Tk) -> None:
+        header = tk.Frame(root, background=HEADER_BG, height=46)
+        header.pack(fill=tk.X, side=tk.TOP)
+        header.pack_propagate(False)
+        left = tk.Frame(header, background=HEADER_BG)
+        left.pack(side=tk.LEFT, fill=tk.Y, padx=10, pady=6)
+        tk.Label(left, text=APP_TITLE, background=HEADER_BG, foreground=HEADER_FG,
+                 font=('Segoe UI', 11, 'bold')).pack(anchor=tk.W)
+        tk.Label(left, text='Profile inspection · comparison · offline content edit',
+                 background=HEADER_BG, foreground=HEADER_MUTED, font=('Segoe UI', 8)).pack(anchor=tk.W)
+        right = tk.Frame(header, background=HEADER_BG)
+        right.pack(side=tk.RIGHT, padx=10, pady=8)
+        for text, bg, fg in (
+            ('READ-ONLY CARD', '#3a2a10', '#ffd99a'),
+            ('SECRETS REDACTED', '#22324a', '#d6e0ef'),
+        ):
+            tk.Label(right, text=text, background=bg, foreground=fg,
+                     font=('Segoe UI', 8, 'bold'), padx=8, pady=2).pack(side=tk.LEFT, padx=3)
+
+    def _build_log_dock(self, parent: ttk.Frame) -> None:
+        self.log = scrolledtext.ScrolledText(
+            parent, height=7, font=MONO_FONT, wrap=tk.WORD,
+            background='#0f1b2d', foreground='#d8e2f1', insertbackground='#d8e2f1',
+            borderwidth=0, highlightthickness=1, highlightbackground=LINE)
+        self.log.pack(fill=tk.BOTH, expand=True)
 
     # ------------------------------------------------------------ sidebar
     def _build_sidebar(self, side: ttk.Frame) -> None:
@@ -155,7 +193,7 @@ class InspectorGUI:
 
         actions = ttk.Frame(side)
         actions.pack(fill=tk.X)
-        self.run_button = ttk.Button(actions, text='Read card and compare', command=self._run)
+        self.run_button = ttk.Button(actions, text='Read card and compare', command=self._run, style='Accent.TButton')
         self.run_button.pack(fill=tk.X)
         row = ttk.Frame(actions)
         row.pack(fill=tk.X, pady=4)
@@ -249,35 +287,32 @@ class InspectorGUI:
 
     # ------------------------------------------------------------ main area
     def _build_main(self, main: ttk.Frame) -> None:
-        banner = ttk.Frame(main, padding=(4, 0, 4, 6))
+        banner = ttk.Frame(main, padding=(2, 0, 2, 4), style='Toolbar.TFrame')
         banner.pack(fill=tk.X)
         self.verdict = ttk.Label(banner, text='No profile yet', style='Verdict.TLabel')
         self.verdict.pack(anchor=tk.W)
-        self.verdict_text = ttk.Label(banner, text='', wraplength=880, justify=tk.LEFT)
+        self.verdict_text = ttk.Label(banner, text='', wraplength=900, justify=tk.LEFT, style='Small.TLabel')
         self.verdict_text.pack(anchor=tk.W)
         self.counts = ttk.Label(banner, text='', style='Small.TLabel')
         self.counts.pack(anchor=tk.W)
         self.progress = ttk.Progressbar(main, mode='indeterminate')
 
         self.notebook = ttk.Notebook(main)
-        self.notebook.pack(fill=tk.BOTH, expand=True)
+        self.notebook.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
         self._build_compare_tab()
         self._build_files_tab()
         self._build_apps_tab()
         self._build_euicc_tab()
-        log = ttk.Frame(self.notebook, padding=4)
-        self.log = scrolledtext.ScrolledText(log, height=10, font=('Consolas', 9))
-        self.log.pack(fill=tk.BOTH, expand=True)
-        self.notebook.add(log, text='Log')
         self._build_about_tab()
 
-    def _tree(self, parent, columns, widths, height=14) -> ttk.Treeview:
+    def _tree(self, parent, columns, widths, height=14, pack=True) -> ttk.Treeview:
         frame = ttk.Frame(parent)
-        frame.pack(fill=tk.BOTH, expand=True)
+        if pack:
+            frame.pack(fill=tk.BOTH, expand=True)
         tree = ttk.Treeview(frame, columns=columns, show='headings', height=height)
         for column, width in zip(columns, widths):
             tree.heading(column, text=column)
-            tree.column(column, width=width, anchor=tk.W, stretch=column in ('Details', 'Content', 'Value'))
+            tree.column(column, width=width, anchor=tk.W, stretch=column in ('Details', 'Content', 'Value', 'Path'))
         scroll_y = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=tree.yview)
         scroll_x = ttk.Scrollbar(frame, orient=tk.HORIZONTAL, command=tree.xview)
         tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
@@ -288,13 +323,16 @@ class InspectorGUI:
         frame.columnconfigure(0, weight=1)
         for mark, color in TAG_COLORS.items():
             tree.tag_configure(mark, background=color)
+        tree._frame = frame  # type: ignore[attr-defined]
         return tree
 
-    def _detail_box(self, parent) -> tk.Text:
-        text = scrolledtext.ScrolledText(parent, height=9, font=('Consolas', 9), wrap=tk.WORD)
-        text.pack(fill=tk.BOTH, pady=(6, 0))
+    def _detail_box(self, parent, height=8, pack=True) -> tk.Text:
+        text = scrolledtext.ScrolledText(parent, height=height, font=MONO_FONT, wrap=tk.WORD,
+                                         background='#ffffff', relief=tk.SOLID, borderwidth=1)
+        if pack:
+            text.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
         text.tag_configure('diff', background='#ffd6d3', foreground='#a1160c')
-        text.tag_configure('head', font=('Segoe UI', 9, 'bold'))
+        text.tag_configure('head', font=('Segoe UI', 9, 'bold'), foreground=ACCENT)
         text.tag_configure('rec', foreground='#5d6b7e')
         text.configure(state=tk.DISABLED)
         return text
@@ -302,7 +340,7 @@ class InspectorGUI:
     def _build_compare_tab(self) -> None:
         tab = ttk.Frame(self.notebook, padding=4)
         self.notebook.add(tab, text='Comparison')
-        bar = ttk.Frame(tab)
+        bar = ttk.Frame(tab, style='Toolbar.TFrame', padding=(2, 2))
         bar.pack(fill=tk.X, pady=(0, 4))
         ttk.Label(bar, text='Filter').pack(side=tk.LEFT)
         self.compare_filter = tk.StringVar()
@@ -316,15 +354,23 @@ class InspectorGUI:
         self.mark_filter.pack(side=tk.LEFT, padx=4)
         self.only_diff = tk.BooleanVar()
         ttk.Checkbutton(bar, text='Differences only', variable=self.only_diff, command=self._render_compare).pack(side=tk.LEFT, padx=8)
-        self.compare_tree = self._tree(tab, ('Mark', 'Path', 'Name', 'Expected', 'Actual', 'Details'), (50, 210, 140, 170, 170, 360))
+        split = ttk.PanedWindow(tab, orient=tk.VERTICAL)
+        split.pack(fill=tk.BOTH, expand=True)
+        top = ttk.Frame(split)
+        bottom = ttk.LabelFrame(split, text='Selection detail', padding=4)
+        split.add(top, weight=3)
+        split.add(bottom, weight=2)
+        self.compare_tree = self._tree(top, ('Mark', 'Path', 'Name', 'Expected', 'Actual', 'Details'),
+                                       (50, 210, 140, 170, 170, 360), height=12)
         self.compare_tree.bind('<<TreeviewSelect>>', self._on_compare_select)
-        self.compare_detail = self._detail_box(tab)
-        ttk.Label(tab, text='   '.join(f'{mark} {text}' for mark, text in MARKS.items()), style='Small.TLabel', wraplength=900).pack(anchor=tk.W, pady=(4, 0))
+        self.compare_detail = self._detail_box(bottom, height=7)
+        ttk.Label(tab, text='   '.join(f'{mark} {text}' for mark, text in MARKS.items()),
+                  style='Small.TLabel', wraplength=900).pack(anchor=tk.W, pady=(4, 0))
 
     def _build_files_tab(self) -> None:
         tab = ttk.Frame(self.notebook, padding=4)
         self.notebook.add(tab, text='Files')
-        bar = ttk.Frame(tab)
+        bar = ttk.Frame(tab, style='Toolbar.TFrame', padding=(2, 2))
         bar.pack(fill=tk.X, pady=(0, 4))
         ttk.Label(bar, text='Filter').pack(side=tk.LEFT)
         self.files_filter = tk.StringVar()
@@ -339,21 +385,30 @@ class InspectorGUI:
                         command=self._render_files).pack(side=tk.LEFT, padx=(8, 0))
         self.files_count = tk.StringVar(value='')
         ttk.Label(bar, textvariable=self.files_count, style='Small.TLabel').pack(side=tk.RIGHT)
-        self.edit_banner = ttk.Label(tab, text='', foreground='#8a4b08', wraplength=1000)
+        self.edit_banner = ttk.Label(tab, text='', foreground=WARN, wraplength=1000)
         self.edit_banner.pack(anchor=tk.W, pady=(0, 2))
-        self.files_tree = self._tree(tab, ('Path', 'Name', 'Structure', 'Size', 'Status', 'SW', 'Content'),
+
+        split = ttk.PanedWindow(tab, orient=tk.VERTICAL)
+        split.pack(fill=tk.BOTH, expand=True)
+        inventory = ttk.LabelFrame(split, text='File inventory', padding=2)
+        detail_pane = ttk.LabelFrame(split, text='File properties / content (offline edit)', padding=4)
+        split.add(inventory, weight=3)
+        split.add(detail_pane, weight=2)
+
+        self.files_tree = self._tree(inventory, ('Path', 'Name', 'Structure', 'Size', 'Status', 'SW', 'Content'),
                                      (220, 140, 100, 90, 100, 60, 360), height=12)
-        self.files_tree.tag_configure('edited', background='#fff8e6')
-        self.files_tree.tag_configure('secret', foreground='#777777')
+        self.files_tree.tag_configure('edited', background=EDITED_BG)
+        self.files_tree.tag_configure('secret', foreground=SECRET_FG)
         self.files_tree.bind('<<TreeviewSelect>>', self._on_file_select)
-        self.file_detail = self._detail_box(tab)
-        edit = ttk.LabelFrame(tab, text='Edit content (offline — not written to the card)', padding=6)
-        edit.pack(fill=tk.BOTH, expand=False, pady=(6, 0))
+        self.file_detail = self._detail_box(detail_pane, height=5)
+        edit = ttk.Frame(detail_pane)
+        edit.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
         self.edit_key = tk.StringVar()
         self.edit_hint = tk.StringVar(value='Select a non-secret file to edit its hex or records.')
         self.edit_status = tk.StringVar(value='')
         ttk.Label(edit, textvariable=self.edit_hint, style='Small.TLabel', wraplength=980).pack(anchor=tk.W)
-        self.edit_text = scrolledtext.ScrolledText(edit, height=6, wrap=tk.CHAR, font=('Consolas', 10))
+        self.edit_text = scrolledtext.ScrolledText(edit, height=5, wrap=tk.CHAR, font=MONO_FONT_LG,
+                                                   relief=tk.SOLID, borderwidth=1)
         self.edit_text.pack(fill=tk.BOTH, expand=True, pady=4)
         self.edit_text.bind('<KeyRelease>', lambda _e: self._refresh_edit_status())
         buttons = ttk.Frame(edit)
