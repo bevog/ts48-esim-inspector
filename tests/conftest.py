@@ -2,12 +2,26 @@
 Pytest configuration and fixtures for TS.48 v7 Profile Validator tests.
 """
 
-import pytest
-import sys
+import threading
 from pathlib import Path
+import sys
+
+import pytest
 
 # Add src to path for all tests
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
+
+
+@pytest.fixture(scope='module')
+def server():
+    """Local browser-GUI HTTP server for API / static UI tests."""
+    from src import webapp
+    srv = webapp.make_server(0)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    yield srv.server_address[1]
+    srv.shutdown()
+    srv.server_close()
 
 
 @pytest.fixture

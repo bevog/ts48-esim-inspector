@@ -2,24 +2,9 @@
 
 import http.client
 import json
-import threading
 import time
 
-import pytest
-
-from src import webapp
-from src.profile_reader import ProfileData
 from tests.synthetic import FAKE_SECRET, build_profile
-
-
-@pytest.fixture(scope='module')
-def server():
-    srv = webapp.make_server(0)
-    thread = threading.Thread(target=srv.serve_forever, daemon=True)
-    thread.start()
-    yield srv.server_address[1]
-    srv.shutdown()
-    srv.server_close()
 
 
 def request(port, method, path, body=None, headers=None, host='127.0.0.1'):
