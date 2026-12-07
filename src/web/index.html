@@ -42,10 +42,25 @@
           <div id="depths"></div>
         </fieldset>
         <label class="check"><input type="checkbox" id="include-euicc" checked> Read eUICC information (EID, EUICCInfo, profile list)</label>
-        <label class="field">PIN (optional)
-          <input type="password" id="pin" autocomplete="off" inputmode="numeric" placeholder="Leave empty unless files are PIN-protected">
+        <label class="field">PIN1 (optional)
+          <input type="password" id="pin" autocomplete="off" inputmode="numeric" placeholder="4–8 digits if PIN1-protected">
         </label>
-        <p class="hint warn">Each wrong PIN uses up one attempt. The PIN is sent only in VERIFY and is never shown, logged or exported.</p>
+        <label class="field">PIN2 (optional)
+          <input type="password" id="pin2" autocomplete="off" inputmode="numeric" placeholder="4–8 digits if PIN2-protected">
+        </label>
+        <label class="field">ADM (optional)
+          <input type="password" id="adm" autocomplete="off" placeholder="16 hex digits or 4–8 digits">
+        </label>
+        <label class="field">ADM key ref
+          <select id="adm-ref">
+            <option value="0x0A" selected>0x0A (ADM1)</option>
+            <option value="0x0B">0x0B</option>
+            <option value="0x0C">0x0C</option>
+            <option value="0x0D">0x0D</option>
+            <option value="0x0E">0x0E</option>
+          </select>
+        </label>
+        <p class="hint warn">Each wrong PIN/ADM uses up one attempt. Values are sent only in VERIFY and are never shown, logged or exported.</p>
       </div>
 
       <div id="source-file" hidden>
@@ -92,7 +107,9 @@
     <section class="card">
       <h2><span class="step">3</span> Export</h2>
       <div class="export-grid" id="exports"></div>
-      <p class="hint">Exports never contain Ki/K, OPc, ADM, PIN, PUK or activation secrets.</p>
+      <label class="check"><input type="checkbox" id="export-diffs-only"> Differences only in export</label>
+      <button type="button" id="save-scan" class="ghost" disabled style="width:100%;margin-top:.5rem">Save scan JSON</button>
+      <p class="hint">Save scan writes a reusable dump/baseline. Tick Differences only in export to keep ≠ / − / + rows in reports. Exports never contain Ki/K, OPc, ADM, PIN, PUK or activation secrets.</p>
     </section>
   </aside>
 
@@ -132,9 +149,13 @@
 
     <div class="panel" data-panel="files" hidden>
       <div class="toolbar">
-        <input type="search" id="files-filter" placeholder="Filter files">
-        <label class="check"><input type="checkbox" id="show-missing"> Also list files that were not on the card</label>
+        <input type="search" id="files-filter" placeholder="Filter by path, name, ID, app…">
+        <button type="button" class="ghost" id="files-filter-clear">Clear</button>
+        <label class="check"><input type="checkbox" id="show-missing"> Show missing</label>
+        <label class="check"><input type="checkbox" id="editable-only"> Editable only</label>
+        <span class="small" id="files-count"></span>
       </div>
+      <div id="files-edit-banner" class="edit-banner" hidden></div>
       <div class="table-wrap"><table id="files-table"><thead><tr><th>Path</th><th>Name</th><th>Structure</th><th>Size</th><th>Status</th><th>SW</th><th>Content</th></tr></thead><tbody></tbody></table></div>
       <div class="empty-state" id="files-empty">No files read yet.</div>
     </div>
