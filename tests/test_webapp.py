@@ -2,24 +2,9 @@
 
 import http.client
 import json
-import threading
 import time
 
-import pytest
-
-from src import webapp
-from src.profile_reader import ProfileData
 from tests.synthetic import FAKE_SECRET, build_profile
-
-
-@pytest.fixture(scope='module')
-def server():
-    srv = webapp.make_server(0)
-    thread = threading.Thread(target=srv.serve_forever, daemon=True)
-    thread.start()
-    yield srv.server_address[1]
-    srv.shutdown()
-    srv.server_close()
 
 
 def request(port, method, path, body=None, headers=None, host='127.0.0.1'):
@@ -136,3 +121,42 @@ def test_demo_endpoint_loads_bundled_sample(server):
     result = json.loads(request(server, 'GET', '/api/result')[1])
     assert result['verdict'] != 'MATCH'
     assert result['rows']
+
+
+def test_save_scan_download_has_no_secrets(server):
+    status, data, _ = post(server, '/api/save-scan', {})
+    assert status == 200, data
+    payload = json.loads(data)
+    status, body, headers = request(server, 'GET', payload['url'])
+    assert status == 200 and body
+    assert 'attachment' in headers['Content-Disposition']
+    assert FAKE_SECRET.encode() not in body
+    scan = json.loads(body)
+    assert scan.get('format') == 'esim-profile-inspector/1'
+    assert scan.get('records')
+
+
+def test_file_edit_api_updates_content(server, tmp_path):
+    source = saved_scan(tmp_path)
+    status, data, _ = post(server, '/api/upload', source.read_bytes(), headers={'X-Filename': 'scan.json'})
+    token = json.loads(data)['upload']
+    post(server, '/api/scan', {
+        'kind': 'simulated', 'upload': token, 'depth': 'catalog', 'include_euicc': False,
+        'baseline': {'kind': 'none'}})
+    wait_job(server)
+    status, data, _ = post(server, '/api/file/validate', {'key': 'ADF.USIM/6F3E', 'content_hex': 'ZZ'})
+    assert status == 200
+    assert json.loads(data)['ok'] is False
+    status, data, _ = post(server, '/api/file/edit', {'key': 'ADF.USIM/6F3E', 'content_hex': 'BEEF'})
+    assert status == 200, data
+    payload = json.loads(data)
+    assert payload['ok'] is True
+    assert payload['profile']['edited'] is True
+    assert 'ADF.USIM/6F3E' in payload['edited_keys']
+    assert any(row['Path'] == 'ADF.USIM/6F3E' and row.get('Edited') for row in payload['profile']['files'])
+    detail = json.loads(request(server, 'GET', '/api/file?key=ADF.USIM/6F3E')[1])
+    assert detail['content_hex'] == 'BEEF'
+    assert detail['edit']['editable'] is True
+    assert detail['edited'] is True
+    status, data, _ = post(server, '/api/file/edit', {'key': 'ADF.USIM/6F08', 'content_hex': '00' * 17})
+    assert status == 400

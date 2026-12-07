@@ -9,7 +9,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from card_reader import UiccReader, inventory_rows, read_profile_from_card
+from card_reader import (
+    CardAuth,
+    UiccReader,
+    _encode_verify_payload,
+    inventory_rows,
+    normalize_auth,
+    parse_adm_ref,
+    read_profile_from_card,
+)
 from comparator import ComparisonStatus, compare_profile
 from reference_loader import load_reference
 from reporter import generate_inventory_report
@@ -55,9 +63,16 @@ def _dir_record(aid, label):
 class FakeCard:
     """Small UICC used to prove the reader never sends a write."""
 
-    def __init__(self):
+    # Files gated by VERIFY key ref (ETSI-style P2).
+    PROTECTED = {
+        ("USIM", 0x6F08): 0x01,  # PIN1
+        ("ISIM", 0x6F07): 0x0A,  # ADM1
+    }
+
+    def __init__(self, *, accept_wrong: bool = False):
         self.seen = []
-        self.verified = set()
+        self.verified = {}  # channel -> set of key refs
+        self.accept_wrong = accept_wrong
         self.df = {0: "MF"}
         self.selected = {}
         self.files = self._files()
@@ -99,13 +114,20 @@ class FakeCard:
                 return [0x01], 0x90, 0x00
             return [], 0x90, 0x00
         if ins == 0x20:
-            if rest and rest[0] == 0x08:
-                self.verified.add(channel)
-                return [], 0x90, 0x00
-            return [], 0x63, 0xC2
+            return self._verify(channel, p1, p2, rest)
         if ins == 0xC0:
             return [], 0x90, 0x00
         return [], 0x6D, 0x00
+
+    def _verify(self, channel, p1, p2, rest):
+        if p1 != 0x00 or p2 not in {0x01, 0x02, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E}:
+            return [], 0x6A, 0x86
+        if not rest or rest[0] != 0x08:
+            return [], 0x67, 0x00
+        if self.accept_wrong:
+            return [], 0x63, 0xC2
+        self.verified.setdefault(channel, set()).add(p2)
+        return [], 0x90, 0x00
 
     def _select(self, channel, p1, data):
         if p1 == 0x04:
@@ -145,7 +167,8 @@ class FakeCard:
         key = self.selected.get(channel)
         if not key or key not in self.files:
             return [], 0x69, 0x86
-        if key == ("USIM", 0x6F08) and channel not in self.verified:
+        needed = self.PROTECTED.get(key)
+        if needed is not None and needed not in self.verified.get(channel, set()):
             return [], 0x69, 0x82
         kind, payload = self.files[key]
         if kind != "transparent":
@@ -245,3 +268,55 @@ def test_inventory_export_redacts_key_file():
     assert "A5" * 16 not in text
     assert "[REDACTED]" in text
     assert "FFFF" in text
+
+
+def test_encode_verify_payload_pin_and_adm():
+    assert _encode_verify_payload("1234", kind="pin") == [0x12, 0x34, 0xFF, 0xFF]
+    assert _encode_verify_payload("0123456789ABCDEF", kind="adm") == [
+        0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]
+    with pytest.raises(ValueError):
+        _encode_verify_payload("12", kind="pin")
+    assert parse_adm_ref("0x0B") == 0x0B
+    assert parse_adm_ref("0C") == 0x0C
+    with pytest.raises(ValueError):
+        parse_adm_ref("0x01")
+    auth = normalize_auth(pin="1234", pin2="5678", adm="0123456789ABCDEF", adm_ref="0x0A")
+    assert auth == CardAuth(pin="1234", pin2="5678", adm="0123456789ABCDEF", adm_ref=0x0A)
+
+
+def test_adm_unlocks_adm_protected_file():
+    card = FakeCard()
+    profile = read_profile_from_card(
+        card, reference=load_reference(), pin="1234", adm="0123456789ABCDEF", adm_ref="0x0A")
+    keys = profile.get_file("6F08", parent="7FD0")
+    assert keys["read_status"] == "ok"
+    isim_imp = profile.get_file("6F07", parent="7FB0")
+    assert isim_imp is not None
+    assert isim_imp["read_status"] == "ok"
+    assert isim_imp["content_hex"] == "FF"
+    verify_apdus = [apdu for apdu in card.seen if apdu[1] == 0x20]
+    refs = {apdu[3] for apdu in verify_apdus}
+    assert 0x01 in refs and 0x0A in refs
+    log = "\n".join(profile.raw_data["command_log"])
+    assert "0123456789ABCDEF" not in log
+    assert "data hidden" in log
+
+
+def test_pin2_verify_is_sent_and_secrets_stay_hidden():
+    card = FakeCard()
+    profile = read_profile_from_card(card, reference=load_reference(), pin2="5678")
+    verify_apdus = [apdu for apdu in card.seen if apdu[1] == 0x20]
+    assert verify_apdus
+    assert all(apdu[2] == 0x00 and apdu[3] == 0x02 for apdu in verify_apdus)
+    blob = json.dumps(profile.raw_data)
+    assert "5678" not in blob
+    keys = profile.get_file("6F08", parent="7FD0")
+    assert keys["read_status"] == "access_denied"
+
+
+def test_failed_verify_leaves_protected_file_unread():
+    card = FakeCard(accept_wrong=True)
+    profile = read_profile_from_card(card, reference=load_reference(), pin="1234")
+    keys = profile.get_file("6F08", parent="7FD0")
+    assert keys["read_status"] == "access_denied"
+    assert any("tries remaining" in note for note in profile.warnings)
