@@ -19,14 +19,16 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 try:
     from .baseline import serialize_profile
     from .card_reader import inventory_rows
-    from .diff import MARKS, VERDICT_TEXT, DiffResult, DiffRow, hex_segments
+    from .diff import (MARKS, SUMMARY_LABELS, VERDICT_SUMMARY_LABELS, VERDICT_TEXT,
+                       DiffResult, DiffRow, hex_segments)
     from .euicc import euicc_rows
     from .profile_reader import ProfileData
     from .uicc_names import is_sensitive_key
 except ImportError:
     from baseline import serialize_profile
     from card_reader import inventory_rows
-    from diff import MARKS, VERDICT_TEXT, DiffResult, DiffRow, hex_segments
+    from diff import (MARKS, SUMMARY_LABELS, VERDICT_SUMMARY_LABELS, VERDICT_TEXT,
+                      DiffResult, DiffRow, hex_segments)
     from euicc import euicc_rows
     from profile_reader import ProfileData
     from uicc_names import is_sensitive_key
@@ -174,10 +176,17 @@ def summary_pairs(report: Report) -> List[Tuple[str, str]]:
         pairs += [(TEST_PROFILE_LABEL, diff.baseline_label),
                   ('Test profile lists every file', 'yes' if diff.baseline_complete else 'no (partial)'),
                   ('Compared', f'{TEST_PROFILE_LABEL} ↔ {READOUT_LABEL}'),
-                  ('Verdict', diff.verdict), ('Meaning', VERDICT_TEXT[diff.verdict]),
+                  ('Verdict', diff.verdict),
+                  ('Result', VERDICT_SUMMARY_LABELS.get(diff.verdict, diff.verdict)),
+                  ('Meaning', VERDICT_TEXT[diff.verdict]),
+                  ('Summary', diff.summary_text()),
                   ('Difference rows (≠ / − / + / secret mismatch)', str(len(diff.differences())))]
+        for item in diff.summary():
+            mark = item['mark']
+            pairs.append((f"{mark} {item['label']} — {CHANGE_LABELS.get(mark, MARKS[mark])}",
+                          str(item['count'])))
         for mark, count in diff.counts().items():
-            if count:
+            if count and mark not in SUMMARY_LABELS:
                 pairs.append((f'{mark} {CHANGE_LABELS.get(mark, MARKS[mark])}', str(count)))
     pairs.append(('Files in readout', str(len([r for r in profile.file_records if r.get('read_status') != 'missing']))))
     return pairs
@@ -194,10 +203,15 @@ def to_markdown(report: Report) -> str:
     out += ['## Summary', '', '| Item | Value |', '|---|---|']
     out += [f'| {_md_cell(k)} | {_md_cell(v)} |' for k, v in summary_pairs(report)] + ['']
     if diff is not None:
+        out += ['## Result summary', '', '| Mark | Result | Count | Meaning |', '|---|---|---|---|']
+        out += [f"| {item['mark']} | {item['label']} | {item['count']} | {_md_cell(item['meaning'])} |"
+                for item in diff.summary()] + ['']
         if diff.variant_fit:
-            out += ['## Baseline fit', '', '| Baseline | Differences | Same | Verdict | Best |', '|---|---|---|---|---|']
+            out += ['## Baseline fit', '',
+                    '| Baseline | Differences | Same | Verdict | Fit |', '|---|---|---|---|---|']
             out += [f"| {_md_cell(item['baseline'])} | {item['differences']} | {item['same']} | {item['verdict']} | "
-                    f"{'yes' if item['best'] else ''} |" for item in diff.variant_fit] + ['']
+                    f"{_md_cell(item.get('fit_label') or ('best fit' if item['best'] else ''))} |"
+                    for item in diff.variant_fit] + ['']
         out += ['## Critical TS.48 files', '', '| Mark | File | Path | Status | Details |', '|---|---|---|---|---|']
         out += [f'| {row.mark} | {_md_cell(CRITICAL_LABELS.get(row.key, row.name))} | `{row.key}` | {row.status} | '
                 f'{_md_cell(_detail_text(row))} |' for row in critical_rows(diff)] + ['']
@@ -412,10 +426,15 @@ def write_xlsx(report: Report, path: Path) -> None:
               [[app['mark'], app['application'], app['expected_aid'], app['actual_aid'], str(app.get('in_ef_dir')),
                 str(app.get('selected')), str(app.get('channel')), app['status']] for app in diff.applications],
               [7, 12, 36, 36, 10, 10, 9, 20])
+        if diff.summary():
+            sheet('Result summary', ['Mark', 'Result', 'Count', 'Meaning'],
+                  [[item['mark'], item['label'], item['count'], item['meaning']] for item in diff.summary()],
+                  [8, 18, 10, 50])
         if diff.variant_fit:
-            sheet('Baseline fit', ['Test profile variant', 'Differences', 'Same', 'Verdict', 'Best'],
-                  [[item['baseline'], item['differences'], item['same'], item['verdict'], 'yes' if item['best'] else '']
-                   for item in diff.variant_fit], [50, 12, 8, 22, 6])
+            sheet('Baseline fit', ['Test profile variant', 'Differences', 'Same', 'Verdict', 'Fit'],
+                  [[item['baseline'], item['differences'], item['same'], item['verdict'],
+                    item.get('fit_label') or ('best fit' if item['best'] else '')]
+                   for item in diff.variant_fit], [50, 12, 8, 22, 18])
         if diff.secrets:
             sheet('Secrets', ['Mark', 'Element', 'Result'], [['■', item['element'], item['status']] for item in diff.secrets],
                   [7, 30, 16])
@@ -483,10 +502,15 @@ def write_docx(report: Report, path: Path) -> None:
     table(['Item', 'Value'], summary_pairs(report))
     diff = report.diff
     if diff is not None:
+        if diff.summary():
+            doc.add_heading('Result summary', 1)
+            table(['Mark', 'Result', 'Count', 'Meaning'],
+                  [[i['mark'], i['label'], i['count'], i['meaning']] for i in diff.summary()])
         if diff.variant_fit:
             doc.add_heading('Baseline fit', 1)
-            table(['Baseline', 'Differences', 'Same', 'Verdict', 'Best'],
-                  [[i['baseline'], i['differences'], i['same'], i['verdict'], 'yes' if i['best'] else ''] for i in diff.variant_fit])
+            table(['Baseline', 'Differences', 'Same', 'Verdict', 'Fit'],
+                  [[i['baseline'], i['differences'], i['same'], i['verdict'],
+                    i.get('fit_label') or ('best fit' if i['best'] else '')] for i in diff.variant_fit])
         doc.add_heading('Critical TS.48 files', 1)
         table(['Mark', 'File', 'Path', 'Status', 'Details'],
               [[r.mark, CRITICAL_LABELS.get(r.key, r.name), r.key, r.status, _detail_text(r)] for r in critical_rows(diff)])
@@ -588,21 +612,23 @@ def write_pptx(report: Report, path: Path) -> None:
     slide = content_slide('Verdict')
     box = slide.shapes.add_textbox(Inches(0.5), Inches(1.4), Inches(12.3), Inches(1.4)).text_frame
     box.word_wrap = True
-    box.text = diff.verdict if diff else 'No comparison'
-    box.paragraphs[0].font.size = Pt(36)
+    box.text = (f"{VERDICT_SUMMARY_LABELS.get(diff.verdict, diff.verdict)} · {diff.verdict}"
+                if diff else 'No comparison')
+    box.paragraphs[0].font.size = Pt(32)
     box.paragraphs[0].font.bold = True
     if diff:
         box.paragraphs[0].font.color.rgb = verdict_colors[diff.verdict]
         for line in [VERDICT_TEXT[diff.verdict],
+                     diff.summary_text(),
                      f'{TEST_PROFILE_LABEL}: {diff.baseline_label}',
                      f'{READOUT_LABEL}: {diff.profile_label}'] + diff.reasons[:4]:
             paragraph = box.add_paragraph()
             paragraph.text = line
-            paragraph.font.size = Pt(16)
-        counts = diff.counts()
-        add_table(slide, ['Mark', 'Meaning (test vs readout)', 'Files'],
-                  [[m, CHANGE_LABELS.get(m, MARKS[m]), counts[m]] for m in MARKS if counts[m]],
-                  top=4.0, widths=[1.0, 9.5, 2.0], font=12)
+            paragraph.font.size = Pt(15)
+        add_table(slide, ['Mark', 'Result', 'Meaning (test vs readout)', 'Files'],
+                  [[item['mark'], item['label'], CHANGE_LABELS.get(item['mark'], item['meaning']), item['count']]
+                   for item in diff.summary()],
+                  top=4.0, widths=[1.0, 1.6, 8.0, 1.8], font=12)
 
     if diff:
         slide = content_slide('Critical TS.48 files')

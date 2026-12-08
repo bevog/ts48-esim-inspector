@@ -126,6 +126,9 @@ def test_feature_save_scan_batch_validate_and_differences_only(tmp_path):
     assert batch.exit_code == 1, batch.output
     summary = json.loads((out_dir / 'summary.json').read_text())
     assert summary['match'] == 1 and summary['differs'] == 1
+    assert summary['passed'] == 1 and summary['not_fit'] == 1
+    md = (out_dir / 'summary.md').read_text()
+    assert 'Passed (MATCH)' in md and 'Not fit (DIFFERS)' in md
 
     diff_reports = list(out_dir.glob('*.json'))
     assert any(path.name != 'summary.json' for path in diff_reports)

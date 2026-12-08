@@ -843,10 +843,13 @@ class InspectorGUI:
                 self.only_diff.set(True)
                 self._only_diff_auto = True
             self.verdict.configure(text=diff.verdict, foreground=VERDICT_COLORS.get(diff.verdict, '#17202c'))
-            lines = [f'Profile: {diff.profile_label}    Baseline: {diff.baseline_label}'] + [f'• {r}' for r in diff.reasons]
+            lines = [f'Profile: {diff.profile_label}    Baseline: {diff.baseline_label}',
+                     f'Summary: {diff.summary_text()}']
+            lines += [f'• {r}' for r in diff.reasons]
             lines += [f'Note: {n}' for n in diff.notes]
             self.verdict_text.configure(text='\n'.join(lines))
-            self.counts.configure(text='   '.join(f'{mark} {count}' for mark, count in counts.items() if count))
+            self.counts.configure(text='   '.join(
+                f"{item['mark']} {item['label']} {item['count']}" for item in diff.summary()))
         self._render_compare()
         self._render_files()
         self._render_apps()
@@ -879,8 +882,9 @@ class InspectorGUI:
                         tags=(row.mark,))
         if self.diff.variant_fit:
             for item in self.diff.variant_fit:
+                fit = item.get('fit_label') or ('best fit' if item['best'] else 'not fit')
                 tree.insert('', tk.END, values=('', f"Fit: {item['baseline']}", '', f"{item['differences']} differences",
-                                                item['verdict'], 'best fit' if item['best'] else ''))
+                                                item['verdict'], fit))
 
     def _write_detail(self, box: tk.Text, parts: List[tuple]) -> None:
         box.configure(state=tk.NORMAL)

@@ -50,12 +50,17 @@ def test_markdown_marks_differences(report):
     assert 'Readout profile' in text
     assert 'Differences — test profile vs readout' in text
     assert 'In test profile, missing in readout' in text or 'Differs:' in text
+    assert '## Result summary' in text
+    assert 'Passed' in text and 'Not fit' in text
 
 
 def test_json_export_is_machine_readable(report, tmp_path):
     path = export(report, str(tmp_path / 'r.json'), 'json')[0]
     data = json.loads(path.read_text(encoding='utf-8'))
     assert data['comparison']['verdict'] == 'DIFFERS'
+    assert data['comparison']['verdict_label'] == 'Not fit'
+    assert data['comparison']['summary']
+    assert any(item['label'] == 'Not fit' for item in data['comparison']['summary'])
     assert data['sides']['test_profile_label'] == 'Test profile (baseline)'
     assert data['comparison']['sides']['readout_label'] == 'Readout profile'
     assert data['comparison']['difference_rows']

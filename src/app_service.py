@@ -11,7 +11,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 try:
     from . import baseline as baselines
     from .card_reader import SCAN_DEPTHS, CardAuth, normalize_auth, read_from_interface
-    from .diff import DiffResult, VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH, compare, fit_variants
+    from .diff import (DiffResult, VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH,
+                       VERDICT_SUMMARY_LABELS, compare, fit_variants)
     from .exporters import FORMATS, Report, check_no_secrets, export
     from .profile_reader import ProfileData, detect_format_and_read
     from .profile_tools import file_detail, find_files, inspect_profile, run_self_tests
@@ -21,7 +22,8 @@ try:
 except ImportError:
     import baseline as baselines
     from card_reader import SCAN_DEPTHS, CardAuth, normalize_auth, read_from_interface
-    from diff import DiffResult, VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH, compare, fit_variants
+    from diff import (DiffResult, VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH,
+                      VERDICT_SUMMARY_LABELS, compare, fit_variants)
     from exporters import FORMATS, Report, check_no_secrets, export
     from profile_reader import ProfileData, detect_format_and_read
     from profile_tools import file_detail, find_files, inspect_profile, run_self_tests
@@ -356,13 +358,18 @@ def batch_validate(paths: Sequence[Path], *, baseline_kind: str = 'ts48', varian
         items.append(entry)
 
     verdicts = [item['verdict'] for item in items if item['verdict'] and item['verdict'] != 'ERROR']
+    for entry in items:
+        entry['result'] = VERDICT_SUMMARY_LABELS.get(entry['verdict'], entry['verdict'] or '')
     summary = {
         'total': len(items),
         'match': sum(1 for item in items if item['verdict'] == VERDICT_MATCH),
         'differs': sum(1 for item in items if item['verdict'] == VERDICT_DIFFERS),
         'incomplete': sum(1 for item in items if item['verdict'] == VERDICT_INCOMPLETE),
         'error': sum(1 for item in items if item['verdict'] == 'ERROR'),
+        'passed': sum(1 for item in items if item['verdict'] == VERDICT_MATCH),
+        'not_fit': sum(1 for item in items if item['verdict'] == VERDICT_DIFFERS),
         'worst_verdict': _worst_verdict(verdicts),
+        'worst_result': VERDICT_SUMMARY_LABELS.get(_worst_verdict(verdicts) or '', '') or None,
         'baseline_kind': baseline_kind,
         'variant': variant if baseline_kind == 'ts48' else None,
         'baseline_file': baseline_path if baseline_kind == 'file' else None,
@@ -374,20 +381,21 @@ def batch_validate(paths: Sequence[Path], *, baseline_kind: str = 'ts48', varian
         '# Batch validation summary',
         '',
         f"- Total: {summary['total']}",
-        f"- MATCH: {summary['match']}",
-        f"- DIFFERS: {summary['differs']}",
-        f"- INCOMPLETE EVIDENCE: {summary['incomplete']}",
-        f"- ERROR: {summary['error']}",
-        f"- Worst verdict: {summary['worst_verdict'] or 'n/a'}",
+        f"- Passed (MATCH): {summary['passed']}",
+        f"- Not fit (DIFFERS): {summary['not_fit']}",
+        f"- Incomplete (INCOMPLETE EVIDENCE): {summary['incomplete']}",
+        f"- Error: {summary['error']}",
+        f"- Worst result: {summary['worst_result'] or 'n/a'} ({summary['worst_verdict'] or 'n/a'})",
         '',
-        '| # | File | Verdict | Differences | Notes |',
-        '|---|---|---|---|---|',
+        '| # | File | Result | Verdict | Differences | Notes |',
+        '|---|---|---|---|---|---|',
     ]
     for item in items:
         note = item['error'] or '; '.join(item.get('reasons') or [])[:120]
         lines.append(
-            f"| {item['index']} | `{item['name']}` | {item['verdict'] or ''} | "
-            f"{item.get('difference_count', 0)} | {note.replace('|', '/')} |")
+            f"| {item['index']} | `{item['name']}` | {item.get('result') or ''} | "
+            f"{item['verdict'] or ''} | {item.get('difference_count', 0)} | "
+            f"{note.replace('|', '/')} |")
     summary_md = out / 'summary.md'
     summary_md.write_text('\n'.join(lines) + '\n', encoding='utf-8')
     summary['summary_json'] = str(summary_json)

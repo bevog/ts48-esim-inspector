@@ -34,6 +34,18 @@ MARKS = {
     '■': 'Secret field: only match / mismatch / not provided is shown',
 }
 
+# Short result-summary labels used in the banner, chips, and exports.
+SUMMARY_LABELS = {
+    '=': 'Passed',
+    '≠': 'Not fit',
+    '−': 'Missing',
+    '+': 'Extra',
+    '·': 'Outside baseline',
+    '?': 'Not scanned',
+    '🔒': 'Not readable',
+    '■': 'Secrets',
+}
+
 VERDICT_MATCH = 'MATCH'
 VERDICT_DIFFERS = 'DIFFERS'
 VERDICT_INCOMPLETE = 'INCOMPLETE EVIDENCE'
@@ -42,6 +54,13 @@ VERDICT_TEXT = {
     VERDICT_MATCH: 'The profile matches the baseline for every file compared.',
     VERDICT_DIFFERS: 'The profile differs from the baseline.',
     VERDICT_INCOMPLETE: 'No difference was found, but the evidence is incomplete, so a match cannot be claimed.',
+}
+
+VERDICT_SUMMARY_LABELS = {
+    VERDICT_MATCH: 'Passed',
+    VERDICT_DIFFERS: 'Not fit',
+    VERDICT_INCOMPLETE: 'Incomplete',
+    'ERROR': 'Error',
 }
 
 CRITICAL_KEYS = {'ADF.USIM/6F3E', 'ADF.USIM/6F3F', 'ADF.USIM/6FC5', 'ADF.USIM/6FC6', 'MF/2F00', 'ADF.ISIM'}
@@ -97,18 +116,54 @@ class DiffResult:
             out[row.mark] = out.get(row.mark, 0) + 1
         return out
 
+    def summary(self) -> List[Dict[str, Any]]:
+        """Ordered result summary: Passed / Not fit / Missing / Extra / … with counts."""
+        counts = self.counts()
+        items = []
+        for mark, label in SUMMARY_LABELS.items():
+            count = counts.get(mark, 0)
+            if not count:
+                continue
+            items.append({
+                'mark': mark,
+                'label': label,
+                'count': count,
+                'meaning': MARKS.get(mark, ''),
+            })
+        return items
+
+    def summary_text(self) -> str:
+        parts = [f"{item['label']} {item['count']}" for item in self.summary()]
+        verdict_label = VERDICT_SUMMARY_LABELS.get(self.verdict, self.verdict)
+        head = f'{verdict_label} ({self.verdict})'
+        return head if not parts else f"{head} — {', '.join(parts)}"
+
     def differences(self) -> List[DiffRow]:
         return [row for row in self.rows if row.mark in ('≠', '−', '+')
                 or (row.mark == '■' and row.status == 'secret mismatch')]
 
     def to_dict(self) -> Dict[str, Any]:
+        variant_fit = []
+        for item in self.variant_fit:
+            entry = dict(item)
+            entry['fit_label'] = VERDICT_SUMMARY_LABELS.get(
+                entry.get('verdict'), entry.get('verdict') or '')
+            if entry.get('best'):
+                entry['fit_label'] = f"Best fit — {entry['fit_label']}"
+            elif entry.get('verdict') == VERDICT_DIFFERS:
+                entry['fit_label'] = 'Not fit'
+            variant_fit.append(entry)
         return {
             'baseline': self.baseline_label, 'profile': self.profile_label, 'verdict': self.verdict,
-            'verdict_text': VERDICT_TEXT[self.verdict], 'reasons': list(self.reasons),
+            'verdict_text': VERDICT_TEXT[self.verdict],
+            'verdict_label': VERDICT_SUMMARY_LABELS.get(self.verdict, self.verdict),
+            'reasons': list(self.reasons),
             'baseline_complete': self.baseline_complete, 'counts': self.counts(),
-            'marks': MARKS, 'rows': [row.to_dict() for row in self.rows],
+            'summary': self.summary(), 'summary_text': self.summary_text(),
+            'marks': MARKS, 'summary_labels': SUMMARY_LABELS,
+            'rows': [row.to_dict() for row in self.rows],
             'applications': self.applications, 'secrets': self.secrets,
-            'rule_checks': self.rule_checks, 'variant_fit': self.variant_fit, 'notes': self.notes,
+            'rule_checks': self.rule_checks, 'variant_fit': variant_fit, 'notes': self.notes,
             'profile_info': self.profile_info,
         }
 
@@ -412,9 +467,18 @@ def fit_variants(candidates: List[Tuple[str, ProfileData]], profile: ProfileData
         scored.append((score, -counts['='], label, result))
     scored.sort(key=lambda item: (item[0], item[1]))
     best = scored[0][3]
-    best.variant_fit = [{'baseline': label, 'differences': score, 'same': -same, 'verdict': res.verdict,
-                         'best': index == 0}
-                        for index, (score, same, label, res) in enumerate(scored)]
+    fit_rows = []
+    for index, (score, same, label, res) in enumerate(scored):
+        fit_label = VERDICT_SUMMARY_LABELS.get(res.verdict, res.verdict)
+        if index == 0:
+            fit_label = f'Best fit — {fit_label}'
+        elif res.verdict == VERDICT_DIFFERS:
+            fit_label = 'Not fit'
+        fit_rows.append({
+            'baseline': label, 'differences': score, 'same': -same, 'verdict': res.verdict,
+            'best': index == 0, 'fit_label': fit_label,
+        })
+    best.variant_fit = fit_rows
     best.notes.append(f'Best fit: {best.baseline_label} ({scored[0][0]} difference(s)) out of {len(scored)} baselines')
     return best
 

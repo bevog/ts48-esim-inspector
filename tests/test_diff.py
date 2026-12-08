@@ -5,7 +5,8 @@ import json
 import pytest
 
 from src import app_service as svc
-from src.diff import VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH, compare
+from src.diff import (SUMMARY_LABELS, VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH,
+                      VERDICT_SUMMARY_LABELS, compare)
 from tests.synthetic import FAKE_SECRET, build_profile
 
 
@@ -116,6 +117,21 @@ def test_summary_baseline_never_claims_a_full_match():
     assert result.verdict in (VERDICT_INCOMPLETE, VERDICT_DIFFERS)
 
 
+def test_result_summary_uses_passed_and_not_fit_labels():
+    profile = build_profile()
+    profile.files['ADF.USIM/6F3E']['content_hex'] = '0000'
+    result = compare(build_profile(), profile)
+    assert result.verdict == VERDICT_DIFFERS
+    labels = {item['label']: item['count'] for item in result.summary()}
+    assert labels.get('Not fit', 0) >= 1
+    assert labels.get('Passed', 0) >= 1
+    assert 'Passed' in SUMMARY_LABELS.values() and 'Not fit' in SUMMARY_LABELS.values()
+    payload = result.to_dict()
+    assert payload['verdict_label'] == VERDICT_SUMMARY_LABELS[VERDICT_DIFFERS]
+    assert payload['summary_text'].startswith('Not fit')
+    assert any(item['label'] == 'Not fit' for item in payload['summary'])
+
+
 def test_variant_fit_picks_the_closest_baseline():
     close = build_profile()
     far = build_profile(include_isim=False)
@@ -123,3 +139,5 @@ def test_variant_fit_picks_the_closest_baseline():
     result = fit_variants([('far', far), ('close', close)], build_profile())
     assert result.baseline_label == 'close'
     assert result.variant_fit[0]['best'] and result.variant_fit[0]['baseline'] == 'close'
+    assert 'Best fit' in result.variant_fit[0]['fit_label']
+    assert any(item.get('fit_label') == 'Not fit' for item in result.variant_fit[1:])
