@@ -7,6 +7,7 @@ simulated card.
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 INTERFACES = {
+    'virtual': 'Virtual eSIM card (built-in, no hardware)',
     'pcsc': 'USB smart card reader (PC/SC)',
     'at': 'Cellular modem (AT commands)',
     'spi': 'SPI (eUICC through a bus bridge)',
@@ -67,11 +68,24 @@ def open_transport(kind: str, options: Optional[Dict[str, Any]] = None) -> Trans
         from .t1 import T1Transport
         bus = open_bus(kind, options)
         return T1Transport(bus, profile=options.get('framing') or 'gp', options=options)
+    if kind == 'virtual':
+        try:
+            from ..virtual_card import open_virtual_card
+        except (ImportError, ValueError):
+            from virtual_card import open_virtual_card
+        return open_virtual_card()
     if kind == 'simulated':
         from .simulated import SimulatedCard
-        source = options.get('source')
+        source = (options.get('source') or '').strip()
+        try:
+            from ..virtual_card import is_virtual_source, open_virtual_card
+        except (ImportError, ValueError):
+            from virtual_card import is_virtual_source, open_virtual_card
+        if is_virtual_source(source):
+            return open_virtual_card()
         if not source:
-            raise TransportError('The simulated card needs a dump or package file.')
+            raise TransportError(
+                'The simulated card needs a dump/package file, or source=virtual for the built-in card.')
         return SimulatedCard.from_file(source)
     raise TransportError(f'Unknown interface: {kind}')
 

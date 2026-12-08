@@ -321,11 +321,15 @@ class Handler(BaseHTTPRequestHandler):
             if route == '/api/scan':
                 if STATE.job.get('state') == 'running':
                     return self._error('A job is already running', 409)
-                options = data.get('options') or {}
-                if data.get('kind') == 'simulated' and data.get('upload'):
-                    options['source'] = str(STATE.uploads.get(data['upload'], ''))
+                options = dict(data.get('options') or {})
+                kind = data.get('kind', 'pcsc')
+                if kind == 'simulated':
+                    if data.get('upload'):
+                        options['source'] = str(STATE.uploads.get(data['upload'], ''))
+                    elif not options.get('source'):
+                        options['source'] = 'virtual'
                 baseline = _sanitize_baseline(data.get('baseline'))
-                _run_job('scan', _scan_job, data.get('kind', 'pcsc'), options, data.get('pin') or None,
+                _run_job('scan', _scan_job, kind, options, data.get('pin') or None,
                          data.get('depth', 'catalog'), bool(data.get('include_euicc', True)), baseline,
                          data.get('pin2') or None, data.get('adm') or None, data.get('adm_ref') or '0x0A')
                 for secret in ('pin', 'pin2', 'adm'):

@@ -441,7 +441,16 @@ function renderInterfaceOptions() {
     }
     box.append(el('label', { class: 'field' }, option.label, input, option.help ? el('span', { class: 'hint' }, option.help) : null));
   }
-  if (kind === 'simulated') box.append(el('p', { class: 'hint' }, 'The simulated card answers the same read commands as a real card, using the chosen dump or package.'));
+  if (kind === 'virtual') {
+    box.append(el('p', { class: 'hint' },
+      'Built-in virtual eSIM — no hardware. Answers the same read APDUs as a real card. '
+      + 'Test credentials: PIN1=1234, PIN2=5678, ADM=0123456789ABCDEF (ref 0x0A). Never logged or exported.'));
+  }
+  if (kind === 'simulated') {
+    box.append(el('p', { class: 'hint' },
+      'Leave the file empty to use the built-in virtual eSIM, or choose a dump/package. '
+      + 'The simulated card answers the same read commands as a real card.'));
+  }
   if (['spi', 'i2c', 'i3c'].includes(kind)) box.append(el('p', { class: 'hint' }, 'Framing presets are starting points. Confirm NAD, length field and checksum against the eUICC or bridge datasheet.'));
 }
 
@@ -499,7 +508,7 @@ async function run() {
       const fileInput = document.querySelector('#interface-options [data-opt-file]');
       if (fileInput) {
         body.upload = await upload(fileInput);
-        if (!body.upload) throw new Error('Choose the dump or package for the simulated card.');
+        if (!body.upload) body.options.source = 'virtual';
       }
       await api('/api/scan', body);
       afterJobStarted('Reading the card (read-only)…');

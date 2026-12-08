@@ -41,6 +41,7 @@ _SAFE_STEM = re.compile(r'[^A-Za-z0-9._-]+')
 
 # Settings each interface asks for. ``choices`` of None means a free text field.
 INTERFACE_OPTIONS: Dict[str, List[Dict[str, Any]]] = {
+    'virtual': [],
     'pcsc': [
         {'name': 'reader', 'label': 'Reader', 'device_list': True, 'default': ''},
     ],
@@ -86,7 +87,9 @@ INTERFACE_OPTIONS: Dict[str, List[Dict[str, Any]]] = {
         {'name': 'edc', 'label': 'Checksum (blank = preset)', 'choices': ['', 'crc', 'lrc'], 'default': ''},
     ],
     'simulated': [
-        {'name': 'source', 'label': 'Dump or package file', 'file': True, 'default': ''},
+        {'name': 'source', 'label': 'Dump or package file (blank = built-in virtual card)', 'file': True,
+         'default': '',
+         'help': 'Optional. Leave empty to use the built-in virtual eSIM; or choose a dump/package.'},
     ],
 }
 
@@ -105,7 +108,10 @@ def ts48_variant_choices() -> List[str]:
 
 def clean_options(kind: str, options: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     allowed = {item['name'] for item in INTERFACE_OPTIONS.get(kind, [])}
-    return {key: value for key, value in (options or {}).items() if key in allowed and value not in (None, '')}
+    cleaned = {key: value for key, value in (options or {}).items() if key in allowed and value not in (None, '')}
+    if kind == 'simulated' and 'source' not in cleaned:
+        cleaned['source'] = 'virtual'
+    return cleaned
 
 
 def scan(kind: str, options: Optional[Dict[str, Any]] = None, pin: Optional[str] = None,
@@ -430,14 +436,15 @@ def check_setup() -> Dict[str, Any]:
         tips.append('Optional: install a pySim checkout and set PYSIM_PATH to decode SAIP packages.')
     if not env['ts48_variants']:
         tips.append('Per-variant TS.48 baselines are not installed. Use the official SAIP zip as baseline, or run build-reference.')
-    if env.get('demo_scan'):
-        tips.append('No hardware? Run: python -m src.cli demo   or click Try sample profile in the GUI.')
+    tips.append('No hardware? Choose interface "Virtual eSIM card" and click Read card and compare '
+                '(PIN1=1234 / PIN2=5678 / ADM=0123456789ABCDEF), or Try sample profile / python -m src.cli demo.')
     return {
         'environment': env,
         'pcsc_readers': readers,
         'reader_note': reader_note,
         'tips': tips,
         'ok_for_demo': bool(env.get('demo_scan')),
+        'ok_for_virtual': True,
         'ok_for_pcsc': 'available' in env['pcsc'] and bool(readers),
     }
 

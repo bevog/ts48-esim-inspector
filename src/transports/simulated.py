@@ -48,6 +48,8 @@ def build_fcp(record: Dict) -> bytes:
 
 class SimulatedCard(Transport):
     description = 'Simulated card'
+    # Optional map of VERIFY P2 → expected secret string (PIN digits or hex ADM).
+    accept_credentials: Dict[int, str] = {}
 
     def __init__(self, profile, label: str = ''):
         self.profile = profile
@@ -63,7 +65,9 @@ class SimulatedCard(Transport):
         self.euicc = profile.euicc or {}
         self.cur_df: Dict[int, str] = {0: 'MF'}
         self.cur_ef: Dict[int, Optional[str]] = {0: None}
+        self.verified: Dict[int, set] = {}
         self.seen: List[List[int]] = []
+        self.accept_credentials = dict(getattr(self, 'accept_credentials', {}) or {})
 
     @classmethod
     def from_file(cls, path: str) -> 'SimulatedCard':
@@ -93,11 +97,38 @@ class SimulatedCard(Transport):
             return self._read_binary(channel, ((p1 & 0x7F) << 8) | p2, le)
         if ins == 0xB2:
             return self._read_record(channel, p1, le)
-        if ins in (0x20, 0xF2):
+        if ins == 0x20:
+            return self._verify(channel, p1, p2, body)
+        if ins == 0xF2:
             return [], 0x90, 0x00
         if ins == 0xE2:
             return self._store_data(channel, bytes(body))
         return [], 0x6D, 0x00
+
+    def _verify(self, channel: int, p1: int, p2: int, body: List[int]):
+        allowed = {0x01, 0x02, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E}
+        if p1 != 0x00 or p2 not in allowed:
+            return [], 0x6A, 0x86
+        # Reader sends Lc=8; PIN nibble packing may only supply 4 bytes on the wire.
+        if not body:
+            return [], 0x67, 0x00
+        expected = self.accept_credentials.get(p2)
+        if expected is None:
+            # No credential policy on this card: accept VERIFY to unlock reads.
+            self.verified.setdefault(channel, set()).add(p2)
+            return [], 0x90, 0x00
+        presented = (bytes(body) + bytes([0xFF] * 8))[:8]
+        if len(expected) == 16 and all(ch in '0123456789abcdefABCDEF' for ch in expected):
+            ok = presented.hex().upper() == expected.upper()
+        else:
+            # PIN nibble packing from card_reader._encode_verify_payload: "1234" → 12 34 FF FF.
+            nibbles = ''.join(f'{byte:02X}' for byte in presented)
+            digits = ''.join(ch for ch in nibbles if ch != 'F')
+            ok = digits == expected
+        if not ok:
+            return [], 0x63, 0xC2
+        self.verified.setdefault(channel, set()).add(p2)
+        return [], 0x90, 0x00
 
     def _manage_channel(self, p1: int, p2: int):
         if p1 == 0x80:
@@ -155,6 +186,9 @@ class SimulatedCard(Transport):
         record = self.records.get(key) if key else None
         if record is None:
             return None, None
+        needed = record.get('verify_ref')
+        if needed is not None and int(needed) not in self.verified.get(channel, set()):
+            return record, None
         if record.get('read_status') == 'access_denied':
             return record, None
         content = record.get('content_hex') or ''.join(record.get('records_hex') or [])
