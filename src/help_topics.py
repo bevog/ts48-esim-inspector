@@ -63,13 +63,16 @@ HELP_TOPICS: List[Dict[str, Any]] = [
     {
         'id': 'interfaces',
         'title': 'Reading interfaces',
-        'summary': 'PC/SC, modem AT commands, SPI/I2C, plug-ins, and simulated cards.',
+        'summary': 'Virtual eSIM, PC/SC, modem AT, SPI/I2C, plug-ins, and simulated dumps.',
         'body': (
+            '- **Virtual eSIM card** — Built-in card for offline testing (no hardware). '
+            'Test credentials: PIN1=`1234`, PIN2=`5678`, ADM=`0123456789ABCDEF` (ref `0x0A`). '
+            'Never logged or exported.\n'
             '- **PC/SC** — USB readers (most common). Use **↻** to refresh the reader list.\n'
             '- **AT modem** — Prefer `AT+CSIM` with channel support; `AT+CRSM` is MF/USIM only.\n'
             '- **SPI / I2C** — FTDI bridges or Linux `/dev` nodes; T=1 framing applies.\n'
             '- **I3C / custom** — Supply a trusted `module:Class` or `file.py:Class` plug-in.\n'
-            '- **Simulated** — Answers the same read APDUs from a dump or package (offline).\n\n'
+            '- **Simulated** — Same APDU path from a dump/package, or leave empty for the virtual card.\n\n'
             'Every interface shares one read-only APDU allow-list. The app never writes to the card.'
         ),
         'manual_anchor': '4-reading-interfaces',

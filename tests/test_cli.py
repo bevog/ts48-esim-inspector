@@ -52,7 +52,7 @@ def test_scan_writes_inventory_without_secrets(tmp_path):
 def test_interfaces_lists_every_interface():
     result = CliRunner().invoke(cli, ['interfaces'])
     assert result.exit_code == 0
-    for name in ('pcsc', 'at', 'spi', 'i2c', 'i3c', 'simulated'):
+    for name in ('virtual', 'pcsc', 'at', 'spi', 'i2c', 'i3c', 'simulated'):
         assert name in result.output
 
 

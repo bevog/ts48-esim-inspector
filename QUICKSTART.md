@@ -15,16 +15,27 @@ Portable Windows package: unzip `TS48-eSIM-Inspector-2.0.0-win64.zip`, run **Che
 
 2. Start the app (one entry): `./start.sh` / `start.bat` opens the browser GUI at http://127.0.0.1:48148/. Desktop GUI: `python -m src.gui` or `start_desktop.sh` / `start_desktop.bat`.
 
-3. **No hardware?** Click **Try sample profile** (or run `python -m src.cli demo`) to load the bundled sample and walk the comparison UI. For a known MATCH, use `python -m src.cli demo --baseline self`.
+3. **No hardware?** Choose interface **Virtual eSIM card** and click **Read card and compare**
+   (optional test PIN1=`1234`, PIN2=`5678`, ADM=`0123456789ABCDEF`). Or click **Try sample profile** /
+   `python -m src.cli demo`. For a known MATCH: `python -m src.cli demo --baseline self`.
+
+   CLI virtual scan:
+
+   ```cmd
+   python -m src.cli validate --interface virtual --depth full -o report.md
+   python -m src.cli validate --interface virtual --pin 1234 --pin2 5678 --adm 0123456789ABCDEF -o report.json
+   ```
 
    Save a reusable baseline any time with **Save scan JSON**, or:
 
    ```cmd
-   python -m src.cli save-scan -i card.json -o golden.json
+   python -m src.cli save-scan --interface virtual -o golden.json
    python -m src.cli batch-validate dumps\ --baseline file --baseline-file golden.json --out-dir reports
    ```
 
-4. **1 Source**: choose **Read a card**, the interface (for example **USB smart card reader (PC/SC)**) and the reader. Pick **Full discovery** for a complete comparison. Enter the PIN only if files are PIN-protected; each wrong PIN uses an attempt.
+4. **1 Source**: choose **Read a card**, then **Virtual eSIM card** (no hardware) or a real interface
+   such as **USB smart card reader (PC/SC)**. Pick **Full discovery** for a complete comparison.
+   Enter PIN/ADM only if files are protected; each wrong attempt counts.
 
    Or choose **Open a file** / **Simulated card** with your own dump, saved scan or package.
 

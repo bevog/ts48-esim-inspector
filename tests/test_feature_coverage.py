@@ -217,6 +217,24 @@ def test_feature_web_ui_exposes_pin_adm_and_comparison_controls(server):
         'Try sample profile', 'Differences only',
     ):
         assert needle in html, needle
+    meta = json.loads(request(server, 'GET', '/api/meta')[1])
+    assert 'virtual' in meta['interfaces']
+    assert meta['interfaces']['virtual'].lower().startswith('virtual')
+
+
+def test_feature_web_virtual_card_scan(server):
+    status, _, _ = post(server, '/api/scan', {
+        'kind': 'virtual', 'depth': 'catalog', 'include_euicc': True,
+        'pin': '1234', 'pin2': '5678', 'adm': '0123456789ABCDEF',
+        'baseline': {'kind': 'ts48', 'variant': 'summary'},
+    })
+    assert status == 200
+    job = wait_job(server)
+    assert job['state'] == 'done', job
+    profile = json.loads(request(server, 'GET', '/api/profile')[1])
+    assert profile.get('source')
+    assert any('6F3E' in str(row.get('Path') or '') for row in profile.get('files') or [])
+    assert FAKE_SECRET not in json.dumps(profile) + json.dumps(job)
 
 
 def test_feature_web_scan_with_pin2_adm_and_differences_only_export(server, tmp_path):

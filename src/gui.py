@@ -437,6 +437,19 @@ class InspectorGUI:
                 ttk.Entry(self.options_frame, textvariable=var).pack(fill=tk.X)
             if option.get('help'):
                 ttk.Label(self.options_frame, text=option['help'], style='Small.TLabel', wraplength=300).pack(anchor=tk.W)
+        if kind == 'virtual':
+            ttk.Label(
+                self.options_frame,
+                text='Built-in virtual eSIM — no hardware. Test PIN1=1234, PIN2=5678, '
+                     'ADM=0123456789ABCDEF (ref 0x0A). Values are never logged or exported.',
+                style='Small.TLabel', wraplength=300,
+            ).pack(anchor=tk.W, pady=(6, 0))
+        elif kind == 'simulated':
+            ttk.Label(
+                self.options_frame,
+                text='Leave the file empty to use the built-in virtual eSIM, or choose a dump/package.',
+                style='Small.TLabel', wraplength=300,
+            ).pack(anchor=tk.W, pady=(4, 0))
 
     def _load_devices(self, kind: str, box: ttk.Combobox) -> None:
         try:

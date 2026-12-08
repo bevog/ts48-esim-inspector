@@ -59,7 +59,7 @@ def test_static_page_and_meta(server):
     assert b'Using' in data
     assert 'default-src' in headers['Content-Security-Policy']
     meta = json.loads(request(server, 'GET', '/api/meta')[1])
-    assert set(meta['interfaces']) == {'pcsc', 'at', 'spi', 'i2c', 'i3c', 'simulated'}
+    assert set(meta['interfaces']) == {'virtual', 'pcsc', 'at', 'spi', 'i2c', 'i3c', 'simulated'}
     assert set(meta['formats']) == {'md', 'json', 'xlsx', 'csv', 'docx', 'pptx'}
     assert meta['demo_available'] is True
     assert meta['environment']['demo_scan'] is True
