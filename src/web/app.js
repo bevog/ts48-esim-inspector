@@ -59,10 +59,18 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+function inspectorToken() {
+  if (state.meta && state.meta.token) return state.meta.token;
+  const meta = document.querySelector('meta[name="inspector-token"]');
+  return meta ? meta.getAttribute('content') : '';
+}
+
 async function api(path, body, raw) {
   const options = body === undefined ? {} : {
     method: 'POST',
-    headers: raw ? { 'X-Inspector': '1', 'X-Filename': encodeURIComponent(raw) } : { 'X-Inspector': '1', 'Content-Type': 'application/json' },
+    headers: raw
+      ? { 'X-Inspector': inspectorToken(), 'X-Filename': encodeURIComponent(raw) }
+      : { 'X-Inspector': inspectorToken(), 'Content-Type': 'application/json' },
     body: raw ? body : JSON.stringify(body),
   };
   const response = await fetch(path, options);
@@ -141,6 +149,7 @@ async function init() {
   }
   $('#cancel').addEventListener('click', () => api('/api/cancel', {}));
   $('#recompare').addEventListener('click', recompare);
+  $('#save-scan').addEventListener('click', saveScan);
   $('#compare-filter').addEventListener('input', renderCompare);
   $('#only-diff').addEventListener('change', () => {
     state.onlyDiffTouched = true;
@@ -152,7 +161,9 @@ async function init() {
     state.onlyDiffTouched = true;
   }
   $('#files-filter').addEventListener('input', renderFiles);
+  $('#files-filter-clear').addEventListener('click', () => { $('#files-filter').value = ''; renderFiles(); });
   $('#show-missing').addEventListener('change', renderFiles);
+  $('#editable-only').addEventListener('change', renderFiles);
   $('#drawer-close').addEventListener('click', () => { $('#drawer').hidden = true; });
   $('#drawer').addEventListener('click', (event) => { if (event.target.id === 'drawer') $('#drawer').hidden = true; });
   document.addEventListener('keydown', onKey);
@@ -161,10 +172,203 @@ async function init() {
   window.matchMedia('(max-width: 980px)').addEventListener('change', (event) => {
     if (!event.matches) setView('results');
   });
+  await setupUsingMenu();
+  setupToolsMenu();
 
   const job = await api('/api/job');
   if (job.state === 'running') startPolling();
   await refreshAll();
+}
+
+async function setupUsingMenu() {
+  const help = await api('/api/help');
+  state.help = help;
+  const box = $('#using-topics');
+  box.replaceChildren();
+  for (const topic of help.topics) {
+    box.append(el(
+      'button',
+      { type: 'button', class: 'using-topic', onclick: () => showHelpTopic(topic.id) },
+      el('strong', {}, topic.title),
+      el('span', {}, topic.summary),
+    ));
+  }
+  const toggle = $('#using-toggle');
+  toggle.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const open = $('#using-panel').hidden;
+    if (open) openUsingMenu();
+    else closeUsingMenu();
+  });
+  document.addEventListener('click', (event) => {
+    if (!$('#using-menu').contains(event.target)) closeUsingMenu();
+  });
+  $('#help-close').addEventListener('click', () => { $('#help-drawer').hidden = true; });
+  $('#help-drawer').addEventListener('click', (event) => {
+    if (event.target.id === 'help-drawer') $('#help-drawer').hidden = true;
+  });
+}
+
+function openUsingMenu() {
+  closeToolsMenu();
+  $('#using-panel').hidden = false;
+  $('#using-toggle').setAttribute('aria-expanded', 'true');
+}
+
+function closeUsingMenu() {
+  $('#using-panel').hidden = true;
+  $('#using-toggle').setAttribute('aria-expanded', 'false');
+}
+
+function setupToolsMenu() {
+  const toggle = $('#tools-toggle');
+  toggle.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if ($('#tools-panel').hidden) openToolsMenu();
+    else closeToolsMenu();
+  });
+  document.addEventListener('click', (event) => {
+    if (!$('#tools-menu').contains(event.target)) closeToolsMenu();
+  });
+  $('#tool-inspect').addEventListener('click', inspectCurrent);
+  $('#tool-find').addEventListener('click', findInCurrent);
+  $('#tool-copy-verdict').addEventListener('click', copyVerdict);
+  $('#tool-self-test').addEventListener('click', runSelfTest);
+}
+
+function openToolsMenu() {
+  closeUsingMenu();
+  $('#tools-panel').hidden = false;
+  $('#tools-toggle').setAttribute('aria-expanded', 'true');
+}
+
+function closeToolsMenu() {
+  $('#tools-panel').hidden = true;
+  $('#tools-toggle').setAttribute('aria-expanded', 'false');
+}
+
+function showToolResult(title, bodyNodes) {
+  closeToolsMenu();
+  $('#help-title').textContent = title;
+  $('#help-summary').textContent = '';
+  $('#help-body').replaceChildren(...bodyNodes);
+  $('#help-manual-link').href = '/manual';
+  $('#help-manual-link').textContent = 'Open User Manual';
+  $('#help-drawer').hidden = false;
+}
+
+async function inspectCurrent() {
+  try {
+    const summary = await api('/api/inspect');
+    const lines = [
+      `Source: ${summary.source}`,
+      `Files: ${summary.file_count}  ${JSON.stringify(summary.status_counts)}`,
+      `Complete: ${summary.complete}`,
+      '',
+      'Critical TS.48 files:',
+      ...summary.critical.map((item) => `${item.present ? '✓' : '−'} ${item.name} (${item.status})`),
+    ];
+    if (summary.applications && summary.applications.length) {
+      lines.push('', 'Applications:');
+      summary.applications.forEach((app) => lines.push(`${app.name}: ${app.aid || '—'}`));
+    }
+    showToolResult('Inspect profile', [el('pre', { class: 'help-body' }, lines.join('\n'))]);
+  } catch (error) {
+    showError(error.message);
+    closeToolsMenu();
+  }
+}
+
+async function findInCurrent() {
+  const query = window.prompt('Find files (path, name or file ID contains):');
+  if (!query) {
+    closeToolsMenu();
+    return;
+  }
+  try {
+    const data = await api(`/api/find?q=${encodeURIComponent(query)}`);
+    if (!data.hits.length) {
+      showToolResult('Find files', [el('p', {}, `No files matched “${query}”.`)]);
+      return;
+    }
+    const list = el('ul');
+    data.hits.forEach((row) => list.append(el('li', {}, `${row.Path}  ${row.Name || ''}  ${row.Status || ''}`)));
+    showToolResult(`Find: ${query}`, [list]);
+  } catch (error) {
+    showError(error.message);
+    closeToolsMenu();
+  }
+}
+
+async function copyVerdict() {
+  try {
+    let text = '';
+    if (state.result) {
+      text = `${state.result.verdict}\nBaseline: ${state.result.baseline_label || ''}\n${(state.result.reasons || []).join('\n')}`;
+    } else if (state.profile) {
+      text = `Inventory only: ${state.profile.source} (${(state.profile.files || []).length} files)`;
+    } else {
+      throw new Error('Read a card or load a file first');
+    }
+    await navigator.clipboard.writeText(text);
+    showToolResult('Copy verdict', [el('p', {}, 'Verdict copied to the clipboard.'), el('pre', { class: 'help-body' }, text)]);
+  } catch (error) {
+    showError(error.message);
+    closeToolsMenu();
+  }
+}
+
+async function runSelfTest() {
+  try {
+    const report = await api('/api/self-test');
+    const list = el('ul');
+    report.results.forEach((item) => {
+      list.append(el('li', {}, `${item.ok ? '✓' : '✗'} ${item.name}: ${item.detail}`));
+    });
+    showToolResult(
+      `Self-test ${report.ok ? 'passed' : 'failed'} (${report.passed}/${report.total})`,
+      [list],
+    );
+  } catch (error) {
+    showError(error.message);
+    closeToolsMenu();
+  }
+}
+
+function renderHelpMarkdown(text) {
+  // Tiny subset for topic bodies: paragraphs and pipe tables.
+  const blocks = String(text || '').trim().split(/\n\n+/);
+  const nodes = [];
+  for (const block of blocks) {
+    const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
+    if (lines.length >= 2 && lines.every((line) => line.startsWith('|'))) {
+      const rows = lines.filter((line) => !/^\|?\s*[:\-|= ]+\|/.test(line));
+      const table = el('table');
+      rows.forEach((line, index) => {
+        const cells = line.replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+        const tr = el('tr');
+        cells.forEach((cell) => tr.append(el(index === 0 ? 'th' : 'td', {}, cell)));
+        table.append(tr);
+      });
+      nodes.push(table);
+      continue;
+    }
+    nodes.push(el('p', {}, block));
+  }
+  return nodes;
+}
+
+function showHelpTopic(topicId) {
+  const topic = (state.help && state.help.topics || []).find((item) => item.id === topicId);
+  if (!topic) return;
+  closeUsingMenu();
+  $('#help-title').textContent = topic.title;
+  $('#help-summary').textContent = topic.summary;
+  $('#help-body').replaceChildren(...renderHelpMarkdown(topic.body));
+  const link = $('#help-manual-link');
+  link.href = topic.manual_url || '/manual';
+  link.textContent = 'Open this section in the User Manual';
+  $('#help-drawer').hidden = false;
 }
 
 function setSource(source) {
@@ -186,6 +390,14 @@ function setView(view) {
 function onKey(event) {
   if (event.key === 'Escape') {
     $('#drawer').hidden = true;
+    if ($('#help-drawer')) $('#help-drawer').hidden = true;
+    if (typeof closeUsingMenu === 'function') closeUsingMenu();
+    if (typeof closeToolsMenu === 'function') closeToolsMenu();
+    return;
+  }
+  if (event.key === 'F1') {
+    event.preventDefault();
+    if (typeof openUsingMenu === 'function') openUsingMenu();
     return;
   }
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target && event.target.tagName) || '');
@@ -275,8 +487,15 @@ async function run() {
       $$('#interface-options [data-opt]').forEach((input) => { options[input.dataset.opt] = input.value; });
       const body = { kind, options, baseline, depth: (document.querySelector('input[name=depth]:checked') || {}).value || 'catalog', include_euicc: $('#include-euicc').checked };
       const pinInput = $('#pin');
+      const pin2Input = $('#pin2');
+      const admInput = $('#adm');
       if (pinInput.value) body.pin = pinInput.value;
+      if (pin2Input.value) body.pin2 = pin2Input.value;
+      if (admInput.value) body.adm = admInput.value;
+      body.adm_ref = $('#adm-ref').value || '0x0A';
       pinInput.value = '';
+      pin2Input.value = '';
+      admInput.value = '';
       const fileInput = document.querySelector('#interface-options [data-opt-file]');
       if (fileInput) {
         body.upload = await upload(fileInput);
@@ -330,11 +549,28 @@ async function recompare() {
 async function exportReport(format) {
   showError('');
   try {
-    const data = await api('/api/export', { format });
+    const data = await api('/api/export', {
+      format,
+      differences_only: $('#export-diffs-only') ? $('#export-diffs-only').checked : false,
+    });
     const link = el('a', { href: data.url, download: data.name });
     document.body.append(link);
     link.click();
     link.remove();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+async function saveScan() {
+  showError('');
+  try {
+    const data = await api('/api/save-scan', {});
+    const link = el('a', { href: data.url, download: data.name });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    toast('Scan saved');
   } catch (error) {
     showError(error.message);
   }
@@ -389,6 +625,7 @@ async function refreshAll() {
   const hasProfile = state.profile && state.profile.source;
   $$('#exports button').forEach((button) => { button.disabled = !hasProfile; });
   $('#recompare').disabled = !hasProfile;
+  if ($('#save-scan')) $('#save-scan').disabled = !hasProfile;
 }
 
 // ---------------------------------------------------------------- rendering
@@ -417,8 +654,11 @@ function renderResult() {
       actions);
   } else if (!result) {
     banner.classList.add('inventory');
+    const editedNote = profile.edited
+      ? ` Offline edits pending (${(profile.edited_keys || []).length}).`
+      : '';
     banner.append(el('div', { class: 'banner-title' }, 'Inventory only'),
-      el('div', { class: 'banner-text' }, `${profile.source} — no comparison was run.`));
+      el('div', { class: 'banner-text' }, `${profile.source} — no comparison was run.${editedNote}`));
   } else {
     maybeAutoOnlyDiff(result);
     banner.classList.add(VERDICT_CLASS[result.verdict]);
@@ -481,12 +721,33 @@ function renderFiles() {
   const body = $('#files-table tbody');
   body.replaceChildren();
   const files = (state.profile && state.profile.files) || [];
-  const text = $('#files-filter').value.toLowerCase();
+  const text = $('#files-filter').value.trim().toLowerCase();
   const showMissing = $('#show-missing').checked;
-  const rows = files.filter((row) => (showMissing || row.Status !== 'missing') && (!text || `${row.Path} ${row.Name}`.toLowerCase().includes(text)));
+  const editableOnly = $('#editable-only').checked;
+  const rows = files.filter((row) => {
+    if (!showMissing && row.Status === 'missing') return false;
+    if (editableOnly && !row.Editable) return false;
+    if (!text) return true;
+    const haystack = `${row.Path} ${row.Name} ${row.File_ID || ''} ${row.Application || ''} ${row.Structure || ''}`.toLowerCase();
+    return haystack.includes(text);
+  });
   $('#files-empty').hidden = rows.length > 0;
+  $('#files-count').textContent = files.length ? `Showing ${rows.length} of ${files.length}` : '';
+  const banner = $('#files-edit-banner');
+  const editedKeys = (state.profile && state.profile.edited_keys) || [];
+  if (state.profile && state.profile.edited) {
+    const sample = editedKeys.slice(0, 4).join(', ') + (editedKeys.length > 4 ? '…' : '');
+    banner.hidden = false;
+    banner.textContent = `Offline edits pending (${editedKeys.length} file${editedKeys.length === 1 ? '' : 's'}${sample ? ': ' + sample : ''}). In memory only — export JSON. Not written to the card.`;
+  } else {
+    banner.hidden = true;
+    banner.textContent = '';
+  }
   for (const row of rows) {
-    body.append(el('tr', { onclick: () => openFile(row.Path) },
+    const classes = [];
+    if (row.Edited) classes.push('row-edited');
+    if (row.Content === '[REDACTED]') classes.push('row-secret');
+    body.append(el('tr', { class: classes.join(' '), onclick: () => openFile(row.Path) },
       el('td', { class: 'path' }, row.Path), el('td', {}, row.Name), el('td', {}, row.Structure), el('td', {}, row.Size),
       el('td', { class: `status-${row.Status}` }, row.Status), el('td', { class: 'mono' }, row.SW),
       el('td', { class: 'mono' + (row.Content === '[REDACTED]' ? ' redacted' : '') }, row.Content)));
@@ -562,8 +823,18 @@ function drawerActions(path, hex) {
 function openDiff(row) {
   $('#drawer-title').textContent = `${row.mark} ${row.name} — ${row.key}`;
   const body = $('#drawer-body');
+  const actions = drawerActions(row.key, row.actual_hex || row.expected_hex);
+  const fileRow = ((state.profile && state.profile.files) || []).find((item) => item.Path === row.key);
+  const canEdit = fileRow && fileRow.Editable && !row.sensitive && ['≠', '·', '='].includes(row.mark);
+  if (canEdit || fileRow) {
+    actions.append(el('button', {
+      type: 'button',
+      class: 'ghost',
+      onclick: () => openFile(row.key),
+    }, canEdit ? 'Edit this file' : 'Show file content'));
+  }
   body.replaceChildren(
-    drawerActions(row.key, row.actual_hex || row.expected_hex),
+    actions,
     kv([['Status', row.status], ['Expected', row.expected], ['Actual', row.actual], ['Application', row.application],
       ['Critical TS.48 file', row.critical ? 'yes' : ''], ['Details', row.details.join('; ')]]));
   if (row.sensitive) body.append(el('p', { class: 'redacted' }, 'Secret file: content is never shown. Only match / mismatch / not provided is reported.'));
@@ -572,14 +843,38 @@ function openDiff(row) {
     body.append(el('h3', {}, 'Expected'), hexView(row.expected_hex, row.diff_bytes, recordSize),
       el('h3', {}, 'Actual'), hexView(row.actual_hex, row.diff_bytes, recordSize));
   }
-  const record = (state.profile && state.profile.files || []).find((item) => item.Path === row.key);
-  if (record && !row.expected_hex) body.append(el('button', { type: 'button', class: 'ghost', onclick: () => openFile(row.key) }, 'Show file content'));
+  if (canEdit) {
+    body.append(el('p', { class: 'hint' },
+      'Edit offline like the comparison review: open the file, apply hex/records, then Compare again. Nothing is written to the card.'));
+  }
   $('#drawer').hidden = false;
+}
+
+function editPayload(key, area, mode) {
+  const payload = { key };
+  if (mode === 'records') {
+    payload.records_hex = area.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  } else {
+    payload.content_hex = area.value.trim();
+  }
+  return payload;
+}
+
+async function refreshEditStatus(statusEl, key, area, mode) {
+  try {
+    const result = await api('/api/file/validate', editPayload(key, area, mode));
+    statusEl.className = 'edit-status ' + (result.ok ? 'ok' : 'bad');
+    statusEl.textContent = (result.ok ? 'OK — ' : 'Invalid — ') + result.message;
+  } catch (error) {
+    statusEl.className = 'edit-status bad';
+    statusEl.textContent = 'Invalid — ' + error.message;
+  }
 }
 
 async function openFile(key) {
   try {
     const record = await api(`/api/file?key=${encodeURIComponent(key)}`);
+    const edit = record.edit || {};
     $('#drawer-title').textContent = `${record.name || key} — ${key}`;
     const body = $('#drawer-body');
     const hex = record.content_hex && record.content_hex !== '[REDACTED]'
@@ -589,15 +884,56 @@ async function openFile(key) {
       drawerActions(key, hex),
       kv([['File ID', record.file_id], ['Application', record.application], ['Structure', record.structure],
         ['Size', record.length], ['Record size', record.record_size], ['Records', record.num_records], ['Access', record.access_type],
-        ['Channel', record.channel], ['Status', record.read_status], ['Status word', record.sw], ['AID', record.aid], ['Note', record.content_note || record.notes]]));
-    if (record.content_hex === '[REDACTED]' || record.sensitive) {
-      body.append(el('p', { class: 'redacted' }, 'Secret file: content is never shown.'));
-    } else if (record.records_hex && Array.isArray(record.records_hex)) {
+        ['Channel', record.channel], ['Status', record.read_status], ['Status word', record.sw], ['AID', record.aid],
+        ['Edited offline', record.edited ? 'yes' : ''], ['Note', record.content_note || record.notes]]));
+    if (edit.editable === false) {
+      body.append(el('p', { class: edit.mode === 'secret' ? 'redacted' : 'small' }, edit.reason || 'Not editable.'));
+    }
+    if (edit.mode !== 'secret' && record.records_hex && Array.isArray(record.records_hex)) {
       body.append(el('h3', {}, 'Records'), hexView(record.records_hex.join(''), [], record.record_size || (record.records_hex[0] || '').length / 2));
-    } else if (record.content_hex) {
+    } else if (edit.mode !== 'secret' && record.content_hex) {
       body.append(el('h3', {}, 'Content'), hexView(record.content_hex, [], 0));
     }
     if (record.fcp_hex && record.fcp_hex !== '[REDACTED]') body.append(el('h3', {}, 'FCP'), el('div', { class: 'hex' }, record.fcp_hex.match(/../g).join(' ')));
+    if (edit.editable) {
+      const mode = edit.mode === 'records' ? 'records' : 'transparent';
+      body.append(el('h3', {}, 'Edit content (offline — not written to the card)'));
+      body.append(el('p', { class: 'small' }, edit.reason || ''));
+      const area = el('textarea', {
+        rows: '6',
+        style: 'width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12px;',
+        placeholder: mode === 'records' ? 'One hex record per line' : 'Hex content',
+      });
+      area.value = mode === 'records'
+        ? (record.records_hex || []).join('\n')
+        : (record.content_hex || '');
+      const statusEl = el('div', { class: 'edit-status' }, '');
+      const apply = el('button', { type: 'button' }, 'Apply edit');
+      let validateTimer = null;
+      const scheduleValidate = () => {
+        clearTimeout(validateTimer);
+        validateTimer = setTimeout(() => refreshEditStatus(statusEl, key, area, mode), 200);
+      };
+      area.addEventListener('input', scheduleValidate);
+      apply.addEventListener('click', async () => {
+        try {
+          const result = await api('/api/file/edit', editPayload(key, area, mode));
+          state.profile = result.profile;
+          state.result = null;
+          renderResult();
+          renderFiles();
+          renderEuicc();
+          showError('');
+          await openFile(key);
+        } catch (error) {
+          statusEl.className = 'edit-status bad';
+          statusEl.textContent = 'Invalid — ' + error.message;
+          showError(error.message);
+        }
+      });
+      body.append(area, statusEl, el('p', { class: 'small' }, 'Export → JSON / Save scan to keep changes. Edits stay in memory until then. Use Compare again after editing.'), apply);
+      scheduleValidate();
+    }
     $('#drawer').hidden = false;
   } catch (error) {
     showError(error.message);

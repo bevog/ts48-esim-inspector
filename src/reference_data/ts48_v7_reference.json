@@ -1,0 +1,365 @@
+{
+  "version": "7.0",
+  "description": "GSMA TS.48 v7.0/v7.1 Generic Test Profile Reference Data",
+  "variants": [
+    "BER-TLV-RAM",
+    "BER-TLV-NoRAM",
+    "NoBER-TLV-RAM",
+    "NoBER-TLV-NoRAM"
+  ],
+  "applications": {
+    "USIM": {
+      "aid": "A0000000871002FF49FF0589",
+      "aid_variants": [
+        "A0000000871002FF49FF0589"
+      ],
+      "file_id": "7FD0",
+      "file_id_variants": [
+        "7FD0",
+        "7FFF"
+      ],
+      "description": "Universal Subscriber Identity Module",
+      "aid_prefix": "A0000000871002",
+      "aid_note": "Full AID as in the official TS.48 v5 SAIP packages. Matching uses the 3GPP USIM prefix A0000000871002; confirm the full v7 value against Annex A."
+    },
+    "ISIM": {
+      "aid": "A0000000871004FF49FF0589",
+      "aid_variants": [
+        "A0000000871004FF49FF0589"
+      ],
+      "file_id": "7FB0",
+      "description": "IP Multimedia Services Identity Module",
+      "aid_prefix": "A0000000871004"
+    },
+    "CSIM": {
+      "aid_prefix": "A0000003431002",
+      "file_id": "7FC0",
+      "description": "CDMA Subscriber Identity Module (optional in TS.48)",
+      "optional": true
+    }
+  },
+  "files": {
+    "MF": {
+      "file_id": "3F00",
+      "parent": null,
+      "type": "DF",
+      "description": "Master File"
+    },
+    "EF_DIR": {
+      "file_id": "2F00",
+      "parent": "3F00",
+      "type": "EF",
+      "structure": "linear_fixed",
+      "description": "EF.DIR - Application Directory",
+      "must_contain": [
+        "A0000000871004FF49FF0589"
+      ],
+      "notes": "Must list the USIM and the ISIM applications. Record size and count come from the package variant, not from this summary.",
+      "must_contain_aid_prefixes": [
+        "A0000000871002",
+        "A0000000871004"
+      ]
+    },
+    "ADF_USIM": {
+      "file_id": "7FD0",
+      "file_id_variants": [
+        "7FD0",
+        "7FFF"
+      ],
+      "parent": "3F00",
+      "type": "ADF",
+      "description": "USIM Application Dedicated File"
+    },
+    "EF_IMSI": {
+      "file_id": "6F07",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "length": 9,
+      "description": "International Mobile Subscriber Identity",
+      "content_type": "imsi",
+      "sensitive": true,
+      "expected_format": "BCD encoded IMSI",
+      "notes": "Contains subscriber identity - partially sensitive"
+    },
+    "EF_GID1": {
+      "file_id": "6F3E",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "length": 2,
+      "description": "Group Identifier Level 1",
+      "expected_content": "FFFF",
+      "content_meaning": "present_but_unassigned",
+      "notes": "Must be present as 2-byte transparent file with FF FF content",
+      "critical": true
+    },
+    "EF_GID2": {
+      "file_id": "6F3F",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "length": 2,
+      "description": "Group Identifier Level 2",
+      "expected_content": "FFFF",
+      "content_meaning": "present_but_unassigned",
+      "notes": "Must be present as 2-byte transparent file with FF FF content",
+      "critical": true
+    },
+    "EF_PNN": {
+      "file_id": "6FC5",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "linear_fixed",
+      "record_size": 20,
+      "num_records": 5,
+      "description": "PLMN Network Name",
+      "access_mode": "READ_ONLY",
+      "access_type": "RECORD",
+      "expected_content": "all_ff_per_record",
+      "content_meaning": "present_but_unassigned",
+      "notes": "Must be present as linear file with 5 records of 20 bytes each, all FF. Requires RECORD access, not BINARY.",
+      "critical": true
+    },
+    "EF_OPL": {
+      "file_id": "6FC6",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "linear_fixed",
+      "record_size": 8,
+      "num_records": 10,
+      "description": "Operator PLMN List",
+      "access_mode": "READ_ONLY",
+      "access_type": "RECORD",
+      "expected_content": "all_ff_per_record",
+      "content_meaning": "present_but_unassigned",
+      "notes": "Must be present as linear file with 10 records of 8 bytes each, all FF. Requires RECORD access, not BINARY. Do NOT confuse with EF_OPLMNwAcT (6F61).",
+      "critical": true,
+      "not_to_confuse_with": "6F61"
+    },
+    "EF_OPLMNwAcT": {
+      "file_id": "6F61",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "description": "Operator controlled PLMN selector with Access Technology",
+      "notes": "This is EF_OPLMNwAcT (6F61), NOT EF_OPL (6FC6)"
+    },
+    "EF_FPLMN": {
+      "file_id": "6F7B",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "length": 12,
+      "description": "Forbidden PLMNs"
+    },
+    "EF_UST": {
+      "file_id": "6F38",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "description": "USIM Service Table",
+      "notes": "Service availability in UST does NOT guarantee file existence or population"
+    },
+    "EF_AD": {
+      "file_id": "6FAD",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "description": "Administrative Data",
+      "sensitive": true
+    },
+    "EF_ACC": {
+      "file_id": "6F78",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "length": 2,
+      "description": "Access Control Class"
+    },
+    "EF_LOCI": {
+      "file_id": "6F7E",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "length": 11,
+      "description": "Location Information"
+    },
+    "EF_PSLOCI": {
+      "file_id": "6F73",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "length": 14,
+      "description": "PS Location Information"
+    },
+    "EF_EPSLOCI": {
+      "file_id": "6FE3",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "length": 18,
+      "description": "EPS Location Information"
+    },
+    "EF_KEYS": {
+      "file_id": "6F08",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "description": "Ciphering and Integrity Keys",
+      "sensitive": true
+    },
+    "EF_KEYSPS": {
+      "file_id": "6F09",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "description": "Ciphering and Integrity Keys for PS domain",
+      "sensitive": true
+    },
+    "EF_HPLMN": {
+      "file_id": "6F31",
+      "parent": "7FD0",
+      "type": "EF",
+      "structure": "transparent",
+      "length": 1,
+      "description": "Higher Priority PLMN search period"
+    },
+    "ADF_ISIM": {
+      "file_id": "7FB0",
+      "parent": "3F00",
+      "type": "ADF",
+      "description": "ISIM Application Dedicated File",
+      "notes": "ISIM is a separate application with its own AID. Must appear in EF_DIR.",
+      "critical": true
+    },
+    "EF_ISIM_IMPI": {
+      "file_id": "6F02",
+      "parent": "7FB0",
+      "type": "EF",
+      "structure": "transparent",
+      "description": "IMS Private user Identity",
+      "notes": "Under ISIM ADF"
+    },
+    "EF_ISIM_IMPU": {
+      "file_id": "6F04",
+      "parent": "7FB0",
+      "type": "EF",
+      "structure": "linear_fixed",
+      "description": "IMS Public user identity",
+      "notes": "Under ISIM ADF"
+    },
+    "EF_ISIM_DOMAIN": {
+      "file_id": "6F03",
+      "parent": "7FB0",
+      "type": "EF",
+      "structure": "transparent",
+      "description": "Home Network Domain Name",
+      "notes": "Under ISIM ADF"
+    },
+    "EF_ISIM_IST": {
+      "file_id": "6F07",
+      "parent": "7FB0",
+      "type": "EF",
+      "structure": "transparent",
+      "description": "ISIM Service Table",
+      "notes": "Under ISIM ADF"
+    }
+  },
+  "validation_rules": {
+    "critical_files": [
+      "EF_GID1",
+      "EF_GID2",
+      "EF_PNN",
+      "EF_OPL",
+      "EF_DIR"
+    ],
+    "ff_content_means_present": [
+      "EF_GID1",
+      "EF_GID2",
+      "EF_PNN",
+      "EF_OPL"
+    ],
+    "must_be_record_access": [
+      "EF_PNN",
+      "EF_OPL",
+      "EF_DIR"
+    ],
+    "sensitive_files": [
+      "EF_IMSI",
+      "EF_AD",
+      "EF_KEYS",
+      "EF_KEYSPS"
+    ],
+    "isim_requirements": {
+      "must_appear_in_ef_dir": true,
+      "aid": "A0000000871004FF49FF0589",
+      "file_id": "7FB0",
+      "is_separate_application": true,
+      "not_a_fillable_field": true
+    },
+    "common_confusions": [
+      {
+        "file": "EF_OPL",
+        "file_id": "6FC6",
+        "often_confused_with": "EF_OPLMNwAcT",
+        "confused_id": "6F61",
+        "note": "EF_OPL (6FC6) is Operator PLMN List, not EF_OPLMNwAcT (6F61)"
+      },
+      {
+        "concept": "UST availability",
+        "note": "A file listed as available in UST does not guarantee the file exists or is populated"
+      },
+      {
+        "concept": "FF content",
+        "note": "All-FF content means the file EXISTS but is unassigned, NOT that the file is missing"
+      },
+      {
+        "concept": "ISIM",
+        "note": "ISIM is a separate ADF application, not a single fillable field"
+      }
+    ]
+  },
+  "package_variants": {
+    "BER-TLV-RAM": {
+      "description": "BER-TLV encoding with RAM (Remote Applet Management)",
+      "features": [
+        "BER-TLV",
+        "RAM",
+        "RFM"
+      ]
+    },
+    "BER-TLV-NoRAM": {
+      "description": "BER-TLV encoding without RAM/RFM",
+      "features": [
+        "BER-TLV"
+      ]
+    },
+    "NoBER-TLV-RAM": {
+      "description": "No BER-TLV encoding with RAM/RFM",
+      "features": [
+        "RAM",
+        "RFM"
+      ]
+    },
+    "NoBER-TLV-NoRAM": {
+      "description": "No BER-TLV encoding, no RAM/RFM",
+      "features": []
+    }
+  },
+  "metadata": {
+    "source": "GSMA TS.48 v7.0/v7.1 Generic Test Profile (Annex A)",
+    "official_packages": "TS48_v7.0_SAIP2.3.zip (4 variants)",
+    "last_updated": "2026-11-26",
+    "notes": [
+      "This summary covers the files the TS.48 checks focus on; it is not the complete Annex A file list. Build per-variant references from the official SAIP packages for a full comparison.",
+      "This reference data is derived from official GSMA TS.48 v7 specifications",
+      "GID1/GID2 are present but unassigned (FF FF)",
+      "PNN/OPL are present but empty (all FF records)",
+      "ISIM is a separate application that must appear in EF_DIR",
+      "FF-filled content indicates presence with no assigned value",
+      "Validation should never expose Ki/K, OPc, ADM, PIN, PUK, or activation secrets"
+    ]
+  },
+  "complete": false
+}

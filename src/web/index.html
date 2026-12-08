@@ -15,13 +15,55 @@
       <p>Read every file of an eSIM profile and compare it with the GSMA TS.48 v7 Generic Test Profile or another profile.</p>
     </div>
   </div>
-  <div class="pills" id="env-pills"></div>
+  <div class="topbar-actions">
+    <div class="using-menu" id="tools-menu">
+      <button type="button" class="ghost using-toggle" id="tools-toggle" aria-haspopup="true" aria-expanded="false">Tools ▾</button>
+      <div class="using-panel" id="tools-panel" hidden>
+        <div class="using-panel-head">
+          <strong>Tools</strong>
+          <span class="hint">Inspect, search, self-test</span>
+        </div>
+        <div class="using-topics">
+          <button type="button" class="using-topic" id="tool-inspect"><strong>Inspect current profile</strong><span>File counts, critical TS.48 files, apps</span></button>
+          <button type="button" class="using-topic" id="tool-find"><strong>Find files</strong><span>Search path / name / file ID</span></button>
+          <button type="button" class="using-topic" id="tool-copy-verdict"><strong>Copy verdict</strong><span>Clipboard summary for tickets</span></button>
+          <button type="button" class="using-topic" id="tool-self-test"><strong>Run offline self-test</strong><span>Reference, manual, compare, redaction</span></button>
+        </div>
+      </div>
+    </div>
+    <div class="using-menu" id="using-menu">
+      <button type="button" class="ghost using-toggle" id="using-toggle" aria-haspopup="true" aria-expanded="false">Using ▾</button>
+      <div class="using-panel" id="using-panel" hidden>
+        <div class="using-panel-head">
+          <strong>Using the Inspector</strong>
+          <span class="hint">Guides + full User Manual (F1)</span>
+        </div>
+        <div id="using-topics" class="using-topics"></div>
+        <div class="using-panel-foot">
+          <a class="using-link" id="open-manual" href="/manual" target="_blank" rel="noopener">Open User Manual</a>
+          <a class="using-link" href="/manual.md" target="_blank" rel="noopener">Download Markdown</a>
+        </div>
+      </div>
+    </div>
+    <div class="pills" id="env-pills"></div>
+  </div>
 </header>
 
 <div class="view-toggle" id="view-toggle" role="tablist" aria-label="Setup or results">
   <button type="button" class="seg active" data-view="setup">Setup</button>
   <button type="button" class="seg" data-view="results">Results</button>
 </div>
+<aside id="help-drawer" class="help-drawer" hidden>
+  <div class="help-drawer-inner">
+    <button type="button" class="close" id="help-close" aria-label="Close">×</button>
+    <h3 id="help-title"></h3>
+    <p id="help-summary" class="hint"></p>
+    <div id="help-body" class="help-body"></div>
+    <p class="help-actions">
+      <a id="help-manual-link" href="/manual" target="_blank" rel="noopener">Open this section in the User Manual</a>
+    </p>
+  </div>
+</aside>
 
 <main class="layout">
   <aside class="sidebar" id="sidebar">
@@ -42,10 +84,25 @@
           <div id="depths"></div>
         </fieldset>
         <label class="check"><input type="checkbox" id="include-euicc" checked> Read eUICC information (EID, EUICCInfo, profile list)</label>
-        <label class="field">PIN (optional)
-          <input type="password" id="pin" autocomplete="off" inputmode="numeric" placeholder="Leave empty unless files are PIN-protected">
+        <label class="field">PIN1 (optional)
+          <input type="password" id="pin" autocomplete="off" inputmode="numeric" placeholder="4–8 digits if PIN1-protected">
         </label>
-        <p class="hint warn">Each wrong PIN uses up one attempt. The PIN is sent only in VERIFY and is never shown, logged or exported.</p>
+        <label class="field">PIN2 (optional)
+          <input type="password" id="pin2" autocomplete="off" inputmode="numeric" placeholder="4–8 digits if PIN2-protected">
+        </label>
+        <label class="field">ADM (optional)
+          <input type="password" id="adm" autocomplete="off" placeholder="16 hex digits or 4–8 digits">
+        </label>
+        <label class="field">ADM key ref
+          <select id="adm-ref">
+            <option value="0x0A" selected>0x0A (ADM1)</option>
+            <option value="0x0B">0x0B</option>
+            <option value="0x0C">0x0C</option>
+            <option value="0x0D">0x0D</option>
+            <option value="0x0E">0x0E</option>
+          </select>
+        </label>
+        <p class="hint warn">Each wrong PIN/ADM uses up one attempt. Values are sent only in VERIFY and are never shown, logged or exported.</p>
       </div>
 
       <div id="source-file" hidden>
@@ -92,7 +149,9 @@
     <section class="card">
       <h2><span class="step">3</span> Export</h2>
       <div class="export-grid" id="exports"></div>
-      <p class="hint">Exports never contain Ki/K, OPc, ADM, PIN, PUK or activation secrets.</p>
+      <label class="check"><input type="checkbox" id="export-diffs-only"> Differences only in export</label>
+      <button type="button" id="save-scan" class="ghost" disabled style="width:100%;margin-top:.5rem">Save scan JSON</button>
+      <p class="hint">Save scan writes a reusable dump/baseline. Tick Differences only in export to keep ≠ / − / + rows in reports. Exports never contain Ki/K, OPc, ADM, PIN, PUK or activation secrets.</p>
     </section>
   </aside>
 
@@ -132,9 +191,13 @@
 
     <div class="panel" data-panel="files" hidden>
       <div class="toolbar">
-        <input type="search" id="files-filter" placeholder="Filter files">
-        <label class="check"><input type="checkbox" id="show-missing"> Also list files that were not on the card</label>
+        <input type="search" id="files-filter" placeholder="Filter by path, name, ID, app…">
+        <button type="button" class="ghost" id="files-filter-clear">Clear</button>
+        <label class="check"><input type="checkbox" id="show-missing"> Show missing</label>
+        <label class="check"><input type="checkbox" id="editable-only"> Editable only</label>
+        <span class="small" id="files-count"></span>
       </div>
+      <div id="files-edit-banner" class="edit-banner" hidden></div>
       <div class="table-wrap"><table id="files-table"><thead><tr><th>Path</th><th>Name</th><th>Structure</th><th>Size</th><th>Status</th><th>SW</th><th>Content</th></tr></thead><tbody></tbody></table></div>
       <div class="empty-state" id="files-empty">No files read yet.</div>
     </div>

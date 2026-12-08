@@ -261,7 +261,7 @@ def _create_metadata_dataframe(comparison: ProfileComparison) -> pd.DataFrame:
     
     rows = [
         {'Field': 'Report Generated', 'Value': now.strftime('%Y-%m-%d %H:%M:%S')},
-        {'Field': 'Validator Version', 'Value': '1.0.0'},
+        {'Field': 'Inspector Version', 'Value': '2.0.0'},
         {'Field': 'Reference', 'Value': 'GSMA TS.48 v7.0/v7.1 Generic Test Profile'},
         {'Field': '', 'Value': ''},
         {'Field': 'Overall Status', 'Value': comparison.overall_status.value.upper()},

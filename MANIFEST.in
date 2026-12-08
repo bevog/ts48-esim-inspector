@@ -1,0 +1,7 @@
+include LICENSE README.md QUICKSTART.md CONTRIBUTING.md SECURITY.md requirements.txt requirements-dev.txt
+recursive-include docs *.md
+recursive-include reference_data *.json
+recursive-include src/web *
+recursive-include src/reference_data *.json
+recursive-include src/docs *.md
+prune tests

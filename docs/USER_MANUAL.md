@@ -24,10 +24,11 @@
 **Get started in 5 minutes:**
 
 1. **Download & Extract** — Unzip the portable package (Windows) or install from source
-2. **Connect Hardware** — Insert your eSIM/UICC into a USB smart card reader
-3. **Launch** — Double-click `Start Desktop GUI.bat` or `Start Browser GUI.bat`
-4. **Read & Compare** — Select your reader, choose "TS.48 v7" as baseline, click **Read card and compare**
-5. **Review Results** — Check the verdict, examine differences, export to Excel/Word/Markdown
+2. **Check Setup** — Run `Check Setup.bat` (portable) or `python -m src.cli check-setup`
+3. **Launch** — `Start Browser GUI.bat` / `Start Desktop GUI.bat`, or `./start_web.sh` / `./start.sh` on Linux/macOS
+4. **No hardware?** Click **Try sample profile** (or `python -m src.cli demo`) to walk the comparison UI
+5. **With a card** — Select your reader, choose "TS.48 v7" as baseline, click **Read card and compare**
+6. **Review & save** — Check the verdict, examine differences, export a report, or **Save scan JSON** as a reusable baseline
 
 **First time?** See [Section 3: Quick start](#3-quick-start-read-a-card-and-compare) for detailed walkthrough.
 
@@ -113,6 +114,14 @@ All features documented in this manual are fully implemented and available.
 - ✓ Compare against **custom baselines** (SAIP packages, dumps, saved scans)
 - ✓ Detailed **difference marks** for every file (see [Section 7.5](#75-difference-marks))
 - ✓ **Byte-level highlighting** of differences
+
+#### Sample, setup and batch tools
+
+- **Try sample profile** / `demo` — bundled offline sample (no hardware)
+- **`check-setup`** — readiness report for PC/SC, modem, pySim, TS.48 variants and the sample
+- **Save scan JSON** / `save-scan` — write a reusable dump/baseline (secrets as digests only)
+- **`batch-validate`** — validate a folder or glob against one baseline with a summary report
+- **Differences-only export** — export comparison tables limited to ≠ / − / + (and secret mismatches)
 
 #### Export Formats
 
@@ -281,13 +290,23 @@ pip install pyftdi
 
 ### 2.2 Launching the Application
 
+#### Check setup first
+
+```bash
+python -m src.cli check-setup
+```
+
+Portable Windows package: double-click **Check Setup.bat**. The report lists PC/SC readers, optional components (pyserial, pySim, TS.48 variants) and whether the bundled sample is available.
+
 #### Desktop GUI (Recommended for Beginners)
 
 ```bash
 # Windows
 start.bat
 
-# Linux/macOS or manual launch
+# Linux/macOS
+./start.sh
+# or
 python -m src.gui
 ```
 
@@ -297,7 +316,9 @@ python -m src.gui
 # Windows
 start_web.bat
 
-# Linux/macOS or manual launch
+# Linux/macOS
+./start_web.sh
+# or
 python -m src.cli serve
 ```
 
@@ -307,10 +328,14 @@ Browser automatically opens to `http://127.0.0.1:48148/`
 - Change port: `python -m src.cli serve --port 8080`
 - Suppress auto-open: `python -m src.cli serve --no-browser`
 
+On a narrow browser window, use the **Setup / Results** toggle at the top. The browser remembers your last source, interface, scan depth and baseline choices.
+
 #### Command Line Interface
 
 ```bash
 python -m src.cli --help
+python -m src.cli demo                  # no hardware
+python -m src.cli demo --baseline self  # sample vs itself → MATCH
 ```
 
 See [Section 10](#10-command-line) for complete CLI reference.
@@ -322,6 +347,8 @@ See [Section 10](#10-command-line) for complete CLI reference.
 ## 3. Quick start: read a card and compare
 
 This walkthrough demonstrates the most common use case: reading a physical card and comparing it against the TS.48 v7 baseline.
+
+**No hardware?** Click **Try sample profile** in the GUI, or run `python -m src.cli demo`, then skip to reviewing the Comparison tab. Use `demo --baseline self` when you want a MATCH walkthrough.
 
 ### Prerequisites
 
@@ -350,15 +377,15 @@ In the **"1 Source"** section:
 
 > **Recommendation:** Start with **Known files**. Use **Full discovery** if the report shows many `?` marks or you need comprehensive validation.
 
-#### Step 3: Optional - Enter PIN
+#### Step 3: Optional - Enter PIN1 / PIN2 / ADM
 
-If your profile has PIN-protected files:
+If your profile has PIN- or ADM-protected files (see §4.6):
 
-- Enter the **PIN** in the PIN field
-- PIN is sent only during the read, never stored or logged
-- Without PIN, protected files show as `🔒 access_denied`
+- Enter **PIN1**, **PIN2**, and/or **ADM** as needed; set **ADM key ref** when the profile uses a ref other than `0x0A`
+- Credentials are sent only in VERIFY during the read, never stored or logged; GUI fields clear when the scan starts
+- Without the required key, protected files show as `🔒 access_denied`
 
-> **⚠️ WARNING:** Each incorrect PIN counts as a failed attempt. Too many failures will block the PIN. Only enter PINs you're certain about.
+> **⚠️ WARNING:** Each incorrect attempt counts against that key's retry counter. Too many failures can block PIN or lock ADM. Only enter values you are certain about.
 
 #### Step 4: Configure Baseline
 
@@ -627,51 +654,76 @@ For each file, the app takes the structure, size, record size and record count f
 
 A file that answers SELECT with 6A82 is **missing**. A file that exists but refuses READ is **access_denied**. Neither is ever filled in.
 
-### 4.6 PIN Handling
+### 4.6 PIN and ADM protected content
 
-Most profile files are readable without authentication, but some profiles protect sensitive files with **PIN1**.
+Most profile files are readable without authentication. Some profiles protect files with **PIN1**, **PIN2**, or an **ADM** (administrative) key. The inspector can send a read-only **VERIFY** for each of these so protected content can be read and compared. It never changes, unblocks, enables or disables a PIN or ADM key.
 
-#### How PIN Works
+#### Credentials you can supply
 
-**When you enter a PIN:**
+| Credential | Typical use | Format | VERIFY key reference (P2) |
+|---|---|---|---|
+| **PIN1** | Application / CHV1 protected EFs | 4–8 decimal digits | `0x01` |
+| **PIN2** | Second application PIN on some profiles | 4–8 decimal digits | `0x02` |
+| **ADM** | Administrative access on some operator/test profiles | 8-byte key as **16 hex digits**, or 4–8 decimal digits | Default `0x0A` (ADM1); optional `0x0B`–`0x0E` |
 
-1. ✓ Sent once per application channel via VERIFY command
-2. ✓ Unlocks read access to protected files
-3. ✓ **Automatically cleared** from form when read starts
-4. ✓ **Never stored** in any output (logs, exports, saved scans)
-5. ✓ Command logs show `(data hidden)` for VERIFY commands
+Leave any field empty if that key is not needed. Wrong values waste retries; see the warning below.
 
-**Without PIN:**
+#### How verification works
+
+**When you enter credentials:**
+
+1. ✓ After MF is selected, any supplied keys are verified on the basic channel (for MF-level protected files)
+2. ✓ After each ADF (USIM / ISIM / CSIM) is selected, the same keys are verified on that channel
+3. ✓ Each key reference is verified at most once per channel
+4. ✓ Form fields are **cleared** when the read starts
+5. ✓ Command logs show `(data hidden)` for every VERIFY; values are **never** written to logs, exports or saved scans
+6. ✓ Remaining tries from SW `63Cx` are noted without revealing the key
+
+**Without the needed credential:**
 
 - Protected files show status: **`access_denied`**
 - Comparison mark: `🔒`
-- File structure visible, content not readable
+- File structure may still be visible; content is not readable
+
+#### GUI and CLI
+
+- **Desktop / browser:** optional fields **PIN1**, **PIN2**, **ADM**, and **ADM key ref** under Source → card mode
+- **CLI:**
+  ```bash
+  python -m src.cli validate --reader \
+    --pin 1234 \
+    --pin2 5678 \
+    --adm 0123456789ABCDEF \
+    --adm-ref 0x0A \
+    -o report.xlsx
+  ```
 
 #### Security & Privacy
 
-**The PIN is:**
+**PIN1, PIN2 and ADM are:**
 - ❌ Never logged to files
-- ❌ Never exported to reports
-- ❌ Never stored in memory after use
-- ❌ Never transmitted outside the card session
+- ❌ Never exported to reports or saved scans
+- ❌ Never kept after the scan finishes
+- ❌ Never sent except inside VERIFY on the card session
 
-**Command line users:** PINs typed in terminal may remain in shell history. Use GUI for PIN-protected reads when possible.
+**Command line users:** values typed in a shell may remain in shell history. Prefer the GUI for credential-backed reads when possible.
 
 #### ⚠️ CRITICAL WARNING
 
-> **Each incorrect PIN attempt is counted by the card.**
+> **Each incorrect VERIFY attempt is counted by the card.**
 >
-> - Too many wrong attempts (typically 3) will **BLOCK** the PIN
-> - Blocked PINs require PUK to unblock
-> - **Only enter PINs you are absolutely certain about**
-> - When in doubt, perform read without PIN first
+> - Too many wrong PIN attempts (typically 3) will **BLOCK** that PIN; unblocking needs a PUK and is **out of scope** for this read-only tool
+> - ADM keys also have a retry counter; exhausting it can permanently lock administrative access on that card
+> - **Only enter values you are certain about**
+> - When in doubt, run once **without** credentials to see which files are `🔒`, then retry with the correct key
 
 #### Best Practices
 
-1. **Test without PIN first** — See which files are protected
-2. **Verify PIN separately** — Use a different tool to confirm PIN works
-3. **Document attempts** — Keep track of verification attempts
-4. **Use GUI** — Avoid shell history recording PIN values
+1. **Scan without credentials first** — Learn which paths are `access_denied`
+2. **Use the minimum key** — Prefer PIN1 before ADM; do not enter ADM unless required
+3. **Confirm ADM length** — Prefer 16 hex digits for an 8-byte ADM key
+4. **Use the GUI** — Avoid shell history recording secrets
+5. **Never paste real ADM/PIN into tickets or screenshots**
 
 ### 4.7 Opening a dump or package
 
@@ -715,7 +767,7 @@ The desktop GUI and the browser GUI have the same layout and features.
 
 | Section | Controls |
 |---|---|
-| 1 Source | Read a card / Open a file; interface and its settings; scan depth; eUICC information on/off; PIN; or the dump/package file |
+| 1 Source | Read a card / Open a file; interface and its settings; scan depth; eUICC information on/off; optional PIN1 / PIN2 / ADM; or the dump/package file |
 | 2 Compare with | TS.48 v7 (variant: Auto, bundled summary, or an installed variant), another package/dump/saved scan (with an optional package name inside a zip), or no comparison (inventory only) |
 | Buttons | **Read card and compare** (or **Open file and compare**), **Cancel**, **Compare again** (re-run the comparison with another baseline without reading the card again) |
 | 3 Export | Markdown, JSON, Excel, CSV, Word, PowerPoint |
@@ -761,10 +813,15 @@ The browser GUI is served by the app on `127.0.0.1:48148` and is reachable only 
 
 #### Power User Tips
 
+**Using menu / User Manual:**
+- **F1** or **Using** — short guides for marks, baselines, interfaces, security, export, troubleshooting
+- Each topic opens the matching section of this User Manual (`/manual` in the browser GUI)
+
 **Keyboard Shortcuts (varies by platform):**
-- **Ctrl+F / Cmd+F** — Search within comparison results (browser GUI)
-- **Ctrl+C / Cmd+C** — Copy selected file content
-- **Escape** — Cancel current operation
+- **F1** — Open Using help
+- **Escape** — Close help drawer / file drawer
+- **Ctrl+F / Cmd+F** — Browser find within the page
+- **Ctrl+C / Cmd+C** — Copy selected text
 
 **Workflow Optimization:**
 1. **Use "Compare again"** — Re-run comparison with different baseline without re-reading card
@@ -907,107 +964,57 @@ This section provides detailed step-by-step workflows for typical use cases.
 
 ### Workflow 3: Batch Testing Multiple Profiles
 
-**Goal:** Test multiple profiles quickly and generate comparison reports.
+**Goal:** Test many dumps or packages against one baseline and get a single summary.
 
-**Scenario:** QA needs to validate 10 profiles from production batch.
+**Scenario:** QA has a folder of production dumps (or SAIP packages) and a golden reference.
 
 **Steps:**
 
-1. **Prepare Reference Baseline**
-   
-   **Option A: Use golden reference**
-   - Read one known-good profile
-   - Export as `golden_profile.json`
+1. **Prepare a golden baseline (Save scan)**
 
-   **Option B: Use TS.48**
-   - Build reference baselines once:
+   Read a known-good card or open a known-good dump, then:
+
+   - GUI: click **Save scan JSON** (step 3 Export), or
+   - CLI:
+     ```bash
+     python -m src.cli save-scan -i known_good.json -o baselines/golden.json
+     # or from a reader:
+     python -m src.cli save-scan --reader --depth full -o baselines/golden.json
+     ```
+
+   Save scan writes the app’s reusable scan format (secrets only as digests). Prefer it over a full report JSON when the file will be a baseline.
+
+   **Alternatively use TS.48** as the baseline (`--baseline ts48`), or build per-variant references once with `build-reference`.
+
+2. **Run batch-validate**
+
    ```bash
-   python -m src.cli build-reference \
-     --package TS48_v7.0_SAIP2.3.zip \
-     --pysim-path /path/to/pysim
+   python -m src.cli batch-validate ./dumps \
+     --baseline file --baseline-file baselines/golden.json \
+     --out-dir reports/batch_$(date +%Y%m%d) \
+     --format md --format json --format xlsx
    ```
 
-2. **Create Batch Script**
+   Inputs may be files, a directory of dumps/packages (`.json`, `.der`, `.zip`, …), or a glob.
 
-   **Windows (batch_test.bat):**
-   ```batch
-   @echo off
-   for %%i in (1 2 3 4 5 6 7 8 9 10) do (
-     echo Testing profile %%i
-     echo Insert card %%i and press Enter
-     pause
-     python -m src.cli validate ^
-       --reader ^
-       --depth full ^
-       -o "reports\profile_%%i.xlsx" ^
-       -o "reports\profile_%%i.json"
-     
-     if errorlevel 1 (
-       echo FAILED: Profile %%i
-     ) else (
-       echo PASSED: Profile %%i
-     )
-   )
-   ```
+   Optional: `--differences-only` so each item’s report tables keep only ≠ / − / + rows (and secret mismatches). Verdict and summary counts stay complete.
 
-   **Linux/macOS (batch_test.sh):**
-   ```bash
-   #!/bin/bash
-   for i in {1..10}; do
-     echo "Testing profile $i"
-     read -p "Insert card $i and press Enter"
-     
-     python -m src.cli validate \
-       --reader \
-       --depth full \
-       -o "reports/profile_${i}.xlsx" \
-       -o "reports/profile_${i}.json"
-     
-     if [ $? -eq 0 ]; then
-       echo "PASSED: Profile $i"
-     else
-       echo "FAILED: Profile $i"
-     fi
-   done
-   ```
+3. **Read the summary**
 
-3. **Run Batch Test**
-   ```bash
-   mkdir reports
-   ./batch_test.sh
-   ```
+   The out folder contains:
 
-4. **Analyze Results**
-   - Review each Excel report
-   - Compare JSON exports programmatically
-   - Identify common failures across batch
+   - `summary.md` / `summary.json` — totals for MATCH / DIFFERS / INCOMPLETE / ERROR and one row per file
+   - `001_<name>.md` (and other formats you asked for) — per-item reports
 
-5. **Generate Summary Report**
-   
-   Create `batch_summary.md`:
-   ```
-   # Batch Test Results - [Date]
-   
-   ## Summary
-   - Total tested: 10
-   - Passed: 8
-   - Failed: 2
-   
-   ## Failed Profiles
-   - Profile 3: Missing EF_GID1
-   - Profile 7: ISIM logical channel failure
-   
-   ## Common Issues
-   - None (failures are unique)
-   
-   ## Recommendations
-   - Re-personalize profiles 3 and 7
-   - Verify GID1 and ISIM configuration in template
-   ```
+   Exit code: `0` all MATCH, `1` any DIFFERS, `2` any INCOMPLETE EVIDENCE (and no DIFFERS), `3` every item failed.
+
+4. **Live cards still need a loop**
+
+   `batch-validate` works on files. For inserting physical cards one by one, keep a short `validate --reader` loop (pause between cards); use **Save scan JSON** after each read if you want offline re-runs later.
 
 **Time Savings:**
-- Manual GUI: ~15 min/profile = 2.5 hours
-- Automated CLI: ~3 min/profile = 30 minutes
+- Manual GUI: ~15 min/profile
+- `batch-validate` on dumps: seconds per file plus one summary to review
 
 ---
 
@@ -1525,18 +1532,87 @@ Each file in the comparison receives a **mark** indicating its status:
 
 ---
 
+## 7.7 Offline content editing
+
+You can change the **hex or record content** of existing non-secret (“general”) files in a loaded profile, then save JSON and compare again. This is **offline only**: nothing is written to the card. The flow mirrors comparison: select a file → review content → apply a change → **Compare again**.
+
+**Desktop / browser GUI (comparison-style)**
+
+1. Load a card scan, dump, or package and run a comparison (same as §3).
+2. In **Comparison**, open a differing row. Use **Edit this file** when the file is editable (or open the **Files** tab).
+3. Use **Filter**, **Editable only**, and the match count to navigate large inventories; edited rows are highlighted and a banner lists pending offline edits.
+4. Edit hex (transparent) or one record per line (linear/cyclic). Live validation shows OK / Invalid before you apply.
+5. **Apply edit**, then **Save scan JSON** / Export JSON.
+6. Click **Compare again** for an updated verdict — same baseline controls as a normal compare.
+
+Secret files stay redacted and cannot be edited. Directories cannot be edited. SAIP `.der` output is not rewritten in v1 — save as JSON.
+
+**CLI**
+
+```cmd
+python -m src.cli edit --input scan.json --key ADF.USIM/6F3E --hex FFFF -o edited.json
+python -m src.cli edit --input scan.json --patch edits.json -o edited.json
+python -m src.cli edit --input scan.json --patch edits.json -o edited.json --dry-run
+python -m src.cli edit-batch --dir ./profiles --glob "*.json" --patch edits.json --out-dir ./out
+python -m src.cli edit-batch --dir ./profiles --recursive --patch edits.json --out-dir ./out --dry-run
+```
+
+Patch format:
+
+```json
+{
+  "format": "esim-profile-inspector/edits/1",
+  "edits": [
+    { "key": "ADF.USIM/6F3E", "content_hex": "FFFF" },
+    { "key": "ADF.USIM/6FC5", "records_hex": ["FF…", "FF…"] }
+  ]
+}
+```
+
+`edit-batch` never overwrites inputs; it writes only under `--out-dir` (preserving relative paths with `--recursive`). `--dry-run` validates without writing. Failed keys are listed in the summary. Design details: [spec](superpowers/specs/2026-11-30-profile-content-editor-design.md).
+
+---
+
 ## 8. Exporting results
 
 Exports contain the verdict and reasons, the counts per mark, the critical TS.48 files, every compared file with its mark, the applications, the secret elements (match / mismatch / not provided only), the eUICC information and the file inventory. Without a comparison, the export is an inventory.
 
+When a comparison was run, exports **mark the difference between the test profile (baseline) and the readout profile**:
+
+- Columns / fields are labeled **Test profile (baseline)** and **Readout profile** (not just “Expected / Actual”)
+- A **Difference** column explains each mark in plain language (e.g. “In test profile, missing in readout”)
+- A dedicated **Differences** section/sheet lists only ≠ / − / + (and secret mismatches), with differing bytes highlighted
+- CSV also writes `*_differences.csv` alongside the full comparison table
+
 | Format | Contents |
 |---|---|
-| Markdown (.md) | Sections for each part, tables with the marks, differing bytes in **bold** |
-| JSON (.json) | Everything, machine-readable. It also contains the profile as a saved scan, so it can be opened again or used as a baseline. |
-| Excel (.xlsx) | Sheets: Summary, Differences (differing bytes in red), All files, Critical files, Applications, Baseline fit, Secrets, Legend, eUICC, Inventory |
-| CSV (.csv) | `name.csv` (comparison), `name_summary.csv`, `name_inventory.csv`; the browser GUI downloads them as one zip |
-| Word (.docx) | A report with the verdict, summary, baseline fit, critical files, applications, the difference table (differing bytes in red), secrets, all files, legend, eUICC and inventory |
-| PowerPoint (.pptx) | Slides: verdict, critical files, applications and ISIM status, top differences, eUICC |
+| Markdown (.md) | Sections for each part; Differences — test vs readout; marks + Difference text; differing bytes in **bold** |
+| JSON (.json) | Everything, machine-readable, with `sides` and `difference_rows`. Also embeds the profile as a saved scan. |
+| Excel (.xlsx) | Sheets: Summary, Differences (red bytes), All files, Critical files, Applications, Baseline fit, Secrets, Legend, eUICC, Inventory |
+| CSV (.csv) | `name.csv` (all compared files), `name_differences.csv`, `name_summary.csv`, `name_inventory.csv`; browser GUI downloads them as one zip |
+| Word (.docx) | Verdict, summary, baseline fit, critical files, applications, difference table (red bytes), secrets, all files, legend, eUICC, inventory |
+| PowerPoint (.pptx) | Slides: verdict, critical files, applications and ISIM status, test-vs-readout differences, eUICC |
+
+### 8.1 Save scan JSON (reusable baseline)
+
+Use **Save scan JSON** in the GUI (under Export) or `python -m src.cli save-scan ... -o scan.json` when you need a file that can be opened again as a dump or used as `--baseline file`.
+
+- Format: `esim-profile-inspector/1` with a `records` list
+- Secret file content is stored only as `content_sha256`
+- Prefer Save scan over a full report `.json` when the file’s only job is to be a baseline
+
+### 8.2 Differences-only export
+
+When you only need the failing rows in a report:
+
+- CLI: add `--differences-only` to `validate`, `compare` or `batch-validate`
+- GUI: tick **Differences only in export** under Export before choosing a format
+
+Effect:
+
+- Comparison tables / sheets keep rows marked ≠, − or +, and secret mismatches
+- Verdict, reasons, mark counts, applications, secrets list, eUICC and inventory stay complete so the report still explains the overall result
+- Without a comparison (inventory-only), the flag has no effect
 
 Every export passes the redaction rules in section 9. As a last check, the app scans each written file for the content of the secret files it read; if any is found, the file is deleted and the export fails with an error.
 
@@ -1888,13 +1964,20 @@ log_validation('validation_history.db', 'PROFILE_001', 'MATCH', 'report.json')
 
 | Action | Desktop GUI | Browser GUI |
 |---|---|---|
-| **Search files** | Ctrl+F | Ctrl+F |
-| **Copy selection** | Ctrl+C | Ctrl+C |
-| **Export** | Ctrl+E | Ctrl+E (some browsers) |
-| **Cancel operation** | Escape | Escape |
-| **Refresh reader list** | F5 | F5 |
-| **Switch tabs** | Ctrl+Tab | Ctrl+Tab |
-| **Open help** | F1 | F1 |
+| **Open Using help** | F1 (also **Using** / **Help** menus) | F1 (also **Using ▾** in the top bar) |
+| **Close help / drawer** | Escape | Escape |
+| **Focus comparison/files filter** | — | `/` (when not typing in a field) |
+| **Copy path / hex** | Select text, Ctrl+C | Drawer buttons **Copy path** / **Copy hex** |
+| **Cancel operation** | Cancel button | Cancel button / Escape closes overlays |
+| **Search in page** | OS / widget find where available | Browser find (Ctrl+F / Cmd+F) |
+| **Copy selection** | Ctrl+C / Cmd+C | Ctrl+C / Cmd+C |
+
+### Using menu and User Manual
+
+Both GUIs include a **Using** menu with short guides (quick start, difference marks, baselines, interfaces, security, export, troubleshooting, CLI). Each topic links into the matching section of this User Manual.
+
+- **Desktop:** menu bar → **Using** or **Help → Using the Inspector** (F1). **User Manual…** opens `docs/USER_MANUAL.md` (and `/manual` if the browser GUI is already running).
+- **Browser:** **Using ▾** in the header. **Open User Manual** serves a rendered copy at `http://127.0.0.1:48148/manual` (Markdown also at `/manual.md`).
 
 ### File Organization Best Practices
 
@@ -1925,17 +2008,25 @@ Run from the app folder as `python -m src.cli <command>`.
 
 | Command | Purpose |
 |---|---|
+| `check-setup` | Readiness: PC/SC, modem, pySim, TS.48 variants, bundled sample |
+| `demo [--baseline self\|ts48]` | Load the bundled sample (no hardware) |
 | `validate --reader -o report.xlsx` | Read the card in the first PC/SC reader and compare with TS.48 v7 (variant Auto) |
 | `validate --reader --reader-name "uTrust" --depth full -o report.docx -o report.md` | Specific reader, full discovery, two report formats |
+| `validate ... --differences-only -o diffs.md` | Same validation; report tables keep only difference marks |
 | `validate --interface at --opt port=COM5 --opt at_mode=csim -o report.xlsx` | Read through a modem |
 | `validate --interface spi --opt driver=ftdi --opt url=ftdi://ftdi:232h/1 -o r.md` | Read an eUICC on SPI through an FTDI bridge |
 | `validate --interface i3c --opt plugin=my_bridge.py:Bridge -o r.md` | Read through a bridge plug-in |
 | `validate --input profile.der --baseline file --baseline-file TS48_v7.0_SAIP2.3.zip -o r.xlsx` | Compare a package with the official TS.48 packages (best fit) |
 | `validate --input scan.json --variant NoBER-TLV-RAM -o r.json` | Compare a saved scan with one installed TS.48 variant |
 | `compare BASELINE PROFILE -o diff.md` | Compare two files directly |
-| `scan --reader --depth full -o inventory.json` | Read everything without comparing (inventory and saved scan) |
+| `scan --reader --depth full -o inventory.json` | Read everything without comparing (inventory report) |
+| `save-scan -i dump.json -o scan.json` | Write a reusable scan JSON (prefer this for baselines) |
+| `batch-validate ./dumps --baseline file --baseline-file golden.json --out-dir reports` | Batch validate a folder/glob; writes summary.md/json |
 | `build-reference --package TS48_v7.0_SAIP2.3.zip --pysim-path D:\pysim-master\pysim-master` | Build the per-variant TS.48 baselines |
 | `serve [--port 48148] [--no-browser]` | Start the browser GUI |
+| `inspect -i scan.json [--file ADF.USIM/6F3E] [--json]` | Summarize a dump/package (counts, critical files, apps, eUICC) |
+| `find -i scan.json QUERY` | Search file path / name / ID inside a dump or package |
+| `self-test [--json]` | Offline install checks (reference, manual, compare, redaction, find) |
 | `interfaces` | List the interfaces, their settings, the devices found and the optional components |
 | `readers` | List PC/SC readers |
 | `show-reference --critical-only` / `check-reference` | Show or check the bundled summary |
@@ -1950,7 +2041,10 @@ Run from the app folder as `python -m src.cli <command>`.
 | `--opt KEY=VALUE` | Interface-specific option | `--opt port=COM5` |
 | `--input FILE` | Read from dump/package | `--input profile.der` |
 | `--depth LEVEL` | `known` or `full` | `--depth full` |
-| `--pin PIN` | PIN for protected files | `--pin 1234` |
+| `--pin PIN` | PIN1 (4–8 digits) for protected files | `--pin 1234` |
+| `--pin2 PIN` | PIN2 (4–8 digits) | `--pin2 5678` |
+| `--adm KEY` | ADM key (16 hex digits or 4–8 digits) | `--adm 0123456789ABCDEF` |
+| `--adm-ref REF` | ADM VERIFY P2 (`0x0A`–`0x0E`, default `0x0A`) | `--adm-ref 0x0A` |
 | `--no-euicc` | Skip eUICC information | `--no-euicc` |
 | `--baseline TYPE` | `ts48`, `file`, or `none` | `--baseline file` |
 | `--baseline-file PATH` | Baseline package/dump/scan | `--baseline-file ref.json` |
@@ -1958,6 +2052,7 @@ Run from the app folder as `python -m src.cli <command>`.
 | `--member NAME` | Package inside zip | `--member package_1.der` |
 | `--pysim-path PATH` | pySim location | `--pysim-path /opt/pysim` |
 | `-o, --output FILE` | Export report (can repeat) | `-o report.xlsx -o report.md` |
+| `--differences-only` | Export comparison tables with ≠ / − / + (and secret mismatches) only | `--differences-only` |
 | `--no-summary` | Omit summary in output | `--no-summary` |
 
 ### 10.2 Real-World Examples
@@ -2045,63 +2140,26 @@ python -m src.cli compare \
 #### Example 6: Batch Processing
 
 ```bash
-#!/bin/bash
-# batch_validate.sh - Process multiple SAIP packages
+# One golden scan, then a folder of dumps
+python -m src.cli save-scan -i known_good.json -o baselines/golden.json
 
-BASELINE="references/ts48_v7.0_SAIP2.3.zip"
-OUTPUT_DIR="batch_reports_$(date +%Y%m%d_%H%M%S)"
-mkdir -p "$OUTPUT_DIR"
+python -m src.cli batch-validate ./packages \
+  --baseline file --baseline-file baselines/golden.json \
+  --out-dir "batch_reports_$(date +%Y%m%d_%H%M%S)" \
+  --format md --format json --format xlsx \
+  --differences-only
 
-echo "Starting batch validation..."
-echo "Baseline: $BASELINE"
-echo "Output: $OUTPUT_DIR"
-echo ""
+# Inspect the roll-up
+#   batch_reports_.../summary.md
+#   batch_reports_.../summary.json
+```
 
-PASSED=0
-FAILED=0
-INCOMPLETE=0
+Against TS.48 instead of a golden file:
 
-for package in packages/*.der; do
-    filename=$(basename "$package" .der)
-    echo "Processing: $filename"
-    
-    python -m src.cli validate \
-        --input "$package" \
-        --baseline file \
-        --baseline-file "$BASELINE" \
-        -o "$OUTPUT_DIR/${filename}.json" \
-        -o "$OUTPUT_DIR/${filename}.xlsx" \
-        > "$OUTPUT_DIR/${filename}.log" 2>&1
-    
-    exit_code=$?
-    
-    case $exit_code in
-        0)
-            echo "  ✓ MATCH"
-            ((PASSED++))
-            ;;
-        1)
-            echo "  ✗ DIFFERS"
-            ((FAILED++))
-            ;;
-        2)
-            echo "  ⚠ INCOMPLETE EVIDENCE"
-            ((INCOMPLETE++))
-            ;;
-        *)
-            echo "  ✗ ERROR"
-            ((FAILED++))
-            ;;
-    esac
-done
-
-echo ""
-echo "===== Batch Results ====="
-echo "Total: $((PASSED + FAILED + INCOMPLETE))"
-echo "Passed: $PASSED"
-echo "Failed: $FAILED"
-echo "Incomplete: $INCOMPLETE"
-echo "Reports: $OUTPUT_DIR/"
+```bash
+python -m src.cli batch-validate ./dumps \
+  --baseline ts48 --variant auto \
+  --out-dir reports/ts48_batch
 ```
 
 **When to use:** QA batch testing, regression testing

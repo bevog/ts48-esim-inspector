@@ -4,6 +4,7 @@ Command-line interface for TS.48 v7 Profile Validator.
 Provides CLI commands for profile validation and reference inspection.
 """
 
+import json
 import sys
 import click
 from pathlib import Path
@@ -19,6 +20,7 @@ def _utf8_console() -> None:
                 pass
 
 try:
+    from . import __version__ as _VERSION
     from . import app_service as svc
     from .baseline import build_reference
     from .diff import VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH, VERDICT_TEXT
@@ -26,6 +28,7 @@ try:
     from .exporters import SecretLeakError, critical_rows
     from .reference_loader import load_reference, validate_reference_self_consistency
 except ImportError:
+    _VERSION = '2.0.0'
     import app_service as svc
     from baseline import build_reference
     from diff import VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH, VERDICT_TEXT
@@ -35,7 +38,7 @@ except ImportError:
 
 
 @click.group()
-@click.version_option(version='2.0.0')
+@click.version_option(version=_VERSION)
 def cli():
     """TS.48 eSIM Profile Inspector: read every file of an eSIM/UICC profile and compare it
     with the GSMA TS.48 v7 Generic Test Profile or another profile. Read-only."""
@@ -51,7 +54,12 @@ _source_options = [
                  help='Read a card through this interface'),
     click.option('--opt', 'opts', multiple=True, metavar='NAME=VALUE',
                  help='Interface setting, repeatable (for example --opt port=COM5 --opt at_mode=crsm)'),
-    click.option('--pin', default=None, help='Optional PIN, used only for VERIFY. Never printed or stored.'),
+    click.option('--pin', default=None, help='Optional PIN1 (4–8 digits) for VERIFY. Never printed or stored.'),
+    click.option('--pin2', default=None, help='Optional PIN2 (4–8 digits) for VERIFY. Never printed or stored.'),
+    click.option('--adm', default=None,
+                 help='Optional ADM key (16 hex digits or 4–8 digits) for VERIFY. Never printed or stored.'),
+    click.option('--adm-ref', default='0x0A', show_default=True,
+                 help='ADM VERIFY key reference: 0x0A..0x0E'),
     click.option('--depth', type=click.Choice(list(svc.SCAN_DEPTHS)), default='catalog', show_default=True,
                  help='catalog: known files. full: probe every file ID.'),
     click.option('--no-euicc', is_flag=True, help='Skip the eUICC (ISD-R) information reads'),
@@ -65,7 +73,8 @@ def source_options(func):
     return func
 
 
-def _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path):
+def _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path,
+                  pin2=None, adm=None, adm_ref='0x0A'):
     if pysim_path:
         svc.set_pysim_path(pysim_path)
     if reader and not interface:
@@ -77,8 +86,8 @@ def _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, 
         if interface == 'simulated' and input_path and 'source' not in options:
             options['source'] = input_path
         click.echo(f'Reading the card through {svc.INTERFACES[interface]} ({svc.SCAN_DEPTHS[depth]})...')
-        profile = svc.scan(interface, options, pin=pin, depth=depth, include_euicc=not no_euicc,
-                           progress=lambda message: None)
+        profile = svc.scan(interface, options, pin=pin, pin2=pin2, adm=adm, adm_ref=adm_ref,
+                           depth=depth, include_euicc=not no_euicc, progress=lambda message: None)
     elif input_path:
         click.echo(f'Reading {input_path}...')
         profile = svc.load_file(input_path)
@@ -123,8 +132,8 @@ def _print_result(diff, limit=40):
     click.echo('=' * 72)
 
 
-def _export(profile, diff, outputs):
-    report = svc.make_report(profile, diff)
+def _export(profile, diff, outputs, differences_only=False):
+    report = svc.make_report(profile, diff, differences_only=differences_only)
     for output in outputs:
         try:
             for path in svc.export_report(report, output):
@@ -144,21 +153,24 @@ def _export(profile, diff, outputs):
 @click.option('--member', help='Package inside a zip baseline to use instead of the best fit')
 @click.option('--output', '-o', 'outputs', multiple=True,
               help='Report file, repeatable. Format from the suffix: .md .json .xlsx .csv .docx .pptx')
+@click.option('--differences-only', is_flag=True,
+              help='Export comparison tables with ≠ / − / + (and secret mismatches) only')
 @click.option('--no-summary', is_flag=True, help='Do not print the result')
-def validate(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path,
-             baseline, variant, baseline_file, member, outputs, no_summary):
+def validate(input_path, reader, reader_name, interface, opts, pin, pin2, adm, adm_ref, depth, no_euicc,
+             pysim_path, baseline, variant, baseline_file, member, outputs, differences_only, no_summary):
     """Read a profile and compare it with TS.48 v7 or another baseline.
 
     Exit code: 0 match, 1 differs, 2 incomplete evidence, 3 error.
     """
     try:
-        profile = _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path)
+        profile = _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path,
+                                pin2=pin2, adm=adm, adm_ref=adm_ref)
         if baseline == 'file' and not baseline_file:
             raise click.UsageError('--baseline file needs --baseline-file')
         diff = svc.run_compare(profile, baseline, variant=variant, path=baseline_file, member=member)
         if not no_summary:
             _print_result(diff)
-        _export(profile, diff, outputs)
+        _export(profile, diff, outputs, differences_only=differences_only)
         sys.exit(EXIT_CODES[diff.verdict])
     except click.UsageError:
         raise
@@ -171,8 +183,10 @@ def validate(input_path, reader, reader_name, interface, opts, pin, depth, no_eu
 @click.argument('baseline_path')
 @click.argument('profile_path')
 @click.option('--output', '-o', 'outputs', multiple=True, help='Report file, repeatable (.md .json .xlsx .csv .docx .pptx)')
+@click.option('--differences-only', is_flag=True,
+              help='Export comparison tables with ≠ / − / + (and secret mismatches) only')
 @click.option('--pysim-path', help='Folder that contains pySim (for SAIP package decoding)')
-def compare(baseline_path, profile_path, outputs, pysim_path):
+def compare(baseline_path, profile_path, outputs, differences_only, pysim_path):
     """Compare two files directly: BASELINE_PATH is the expected side, PROFILE_PATH the checked side."""
     if pysim_path:
         svc.set_pysim_path(pysim_path)
@@ -181,7 +195,7 @@ def compare(baseline_path, profile_path, outputs, pysim_path):
         click.echo(f'  ! {error}', err=True)
     diff = svc.run_compare(profile, 'file', path=baseline_path)
     _print_result(diff)
-    _export(profile, diff, outputs)
+    _export(profile, diff, outputs, differences_only=differences_only)
     sys.exit(EXIT_CODES[diff.verdict])
 
 
@@ -189,13 +203,89 @@ def compare(baseline_path, profile_path, outputs, pysim_path):
 @source_options
 @click.option('--output', '-o', 'outputs', multiple=True, required=True,
               help='Inventory file, repeatable. Save as .json to re-import it later as a dump or baseline.')
-def scan(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path, outputs):
+def scan(input_path, reader, reader_name, interface, opts, pin, pin2, adm, adm_ref, depth, no_euicc,
+         pysim_path, outputs):
     """Read every file and the eUICC information without comparing."""
-    profile = _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path)
+    profile = _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path,
+                            pin2=pin2, adm=adm, adm_ref=adm_ref)
     if profile.euicc:
         for field, value in euicc_rows(profile.euicc):
             click.echo(f'  {field}: {value}')
     _export(profile, None, outputs)
+
+
+@cli.command('save-scan')
+@source_options
+@click.option('--output', '-o', 'output_path', required=True, help='Scan JSON path (reusable as dump or baseline)')
+def save_scan_cmd(input_path, reader, reader_name, interface, opts, pin, pin2, adm, adm_ref, depth, no_euicc,
+                  pysim_path, output_path):
+    """Save a profile as scan JSON (secrets as digests only). Prefer this over a full report when the file will be a baseline."""
+    try:
+        profile = _load_profile(input_path, reader, reader_name, interface, opts, pin, depth, no_euicc, pysim_path,
+                                pin2=pin2, adm=adm, adm_ref=adm_ref)
+        path = svc.save_scan(profile, output_path)
+        click.echo(f'Saved scan {path}')
+    except SecretLeakError as exc:
+        click.echo(f'! {exc}', err=True)
+        sys.exit(3)
+    except Exception as exc:
+        click.echo(f'Error: {exc}', err=True)
+        sys.exit(3)
+
+
+@cli.command('batch-validate')
+@click.argument('inputs', nargs=-1, required=True)
+@click.option('--baseline', type=click.Choice(['ts48', 'file']), default='ts48', show_default=True)
+@click.option('--variant', default='auto', show_default=True, help='TS.48 variant when --baseline ts48')
+@click.option('--baseline-file', help='Baseline package, dump or saved scan (with --baseline file)')
+@click.option('--member', help='Package inside a zip baseline to use instead of the best fit')
+@click.option('--out-dir', 'out_dir', required=True, type=click.Path(),
+              help='Folder for per-item reports plus summary.md and summary.json')
+@click.option('--format', 'formats', multiple=True, default=('md', 'json'), show_default=True,
+              help='Report format, repeatable (md json xlsx csv docx pptx)')
+@click.option('--differences-only', is_flag=True,
+              help='Per-item reports keep only ≠ / − / + rows (summary still lists every file)')
+@click.option('--pysim-path', help='Folder that contains pySim (for SAIP package decoding)')
+def batch_validate_cmd(inputs, baseline, variant, baseline_file, member, out_dir, formats,
+                       differences_only, pysim_path):
+    """Validate many dumps/packages against one baseline and write a batch summary.
+
+    INPUTS may be files, directories of dumps/packages, or globs.
+
+    Exit code: 0 all MATCH, 1 any DIFFERS, 2 any INCOMPLETE EVIDENCE (and no DIFFERS),
+    3 every item failed or a hard error occurred before the run.
+    """
+    if pysim_path:
+        svc.set_pysim_path(pysim_path)
+    if baseline == 'file' and not baseline_file:
+        raise click.UsageError('--baseline file needs --baseline-file')
+    try:
+        paths = svc.discover_batch_inputs(inputs)
+        summary = svc.batch_validate(
+            paths,
+            baseline_kind=baseline,
+            variant=variant,
+            baseline_path=baseline_file,
+            member=member,
+            out_dir=out_dir,
+            formats=formats,
+            differences_only=differences_only,
+            progress=lambda message: click.echo(message),
+        )
+    except Exception as exc:
+        click.echo(f'Error: {exc}', err=True)
+        sys.exit(3)
+    click.echo('')
+    click.echo(f"Summary: MATCH {summary['match']}  DIFFERS {summary['differs']}  "
+               f"INCOMPLETE {summary['incomplete']}  ERROR {summary['error']}")
+    click.echo(f"Wrote {summary['summary_md']}")
+    click.echo(f"Wrote {summary['summary_json']}")
+    if summary['total'] and summary['error'] == summary['total']:
+        sys.exit(3)
+    worst = summary.get('worst_verdict')
+    if worst:
+        sys.exit(EXIT_CODES[worst])
+    sys.exit(3)
 
 
 @cli.command('build-reference')
@@ -415,6 +505,100 @@ def show_reference(variant, file, critical_only):
         sys.exit(1)
 
 
+@cli.command('inspect')
+@click.option('--input', '-i', 'input_path', required=True, help='Dump, saved scan, or SAIP package')
+@click.option('--file', 'file_key', default=None, help='Show one file by path or file ID (redacted)')
+@click.option('--json', 'as_json', is_flag=True, help='Print JSON instead of text')
+@click.option('--pysim-path', help='Folder that contains pySim (for SAIP package decoding)')
+def inspect_cmd(input_path, file_key, as_json, pysim_path):
+    """Summarize a profile: file counts, apps, critical TS.48 files, eUICC."""
+    if pysim_path:
+        svc.set_pysim_path(pysim_path)
+    try:
+        profile = svc.load_file(input_path)
+        summary = svc.inspect_profile(profile)
+        if file_key:
+            detail = svc.file_detail(profile, file_key)
+            if detail is None:
+                raise click.ClickException(f'No file matched {file_key!r}')
+            summary['file'] = {key: value for key, value in detail.items() if key != 'content'}
+        if as_json:
+            click.echo(json.dumps(summary, indent=2, default=str))
+            return
+        click.echo(f"Source: {summary['source']} ({summary['source_type']})")
+        click.echo(f"Complete: {summary['complete']}  Files: {summary['file_count']}  "
+                   f"Statuses: {summary['status_counts']}")
+        if summary['applications']:
+            click.echo('Applications:')
+            for app in summary['applications']:
+                click.echo(f"  • {app['name']}: AID={app.get('aid') or '—'}  "
+                           f"EF_DIR={app.get('in_ef_dir')}  channel={app.get('channel')}")
+        click.echo('Critical TS.48 files:')
+        for item in summary['critical']:
+            mark = '✓' if item['present'] else '−'
+            click.echo(f"  {mark} {item['name']} ({item['key']})  {item['status']}")
+        if summary['euicc']:
+            click.echo('eUICC:')
+            for field, value in summary['euicc']:
+                click.echo(f'  {field}: {value}')
+        if summary.get('file'):
+            click.echo(f"\nFile {file_key}:")
+            for key, value in summary['file'].items():
+                if value in (None, '', []):
+                    continue
+                click.echo(f'  {key}: {value}')
+        for error in summary['errors']:
+            click.echo(f'  ! {error}', err=True)
+    except click.ClickException:
+        raise
+    except Exception as exc:
+        click.echo(f'Error: {exc}', err=True)
+        sys.exit(3)
+
+
+@cli.command('find')
+@click.option('--input', '-i', 'input_path', required=True, help='Dump, saved scan, or SAIP package')
+@click.argument('query')
+@click.option('--limit', default=50, show_default=True, help='Maximum hits')
+@click.option('--json', 'as_json', is_flag=True, help='Print JSON instead of text')
+@click.option('--pysim-path', help='Folder that contains pySim')
+def find_cmd(input_path, query, limit, as_json, pysim_path):
+    """Search file path / name / ID inside a dump or package."""
+    if pysim_path:
+        svc.set_pysim_path(pysim_path)
+    try:
+        profile = svc.load_file(input_path)
+        hits = svc.find_files(profile, query, limit=limit)
+        if as_json:
+            click.echo(json.dumps(hits, indent=2, default=str))
+            return
+        if not hits:
+            click.echo(f'No files matched {query!r}.')
+            return
+        click.echo(f'{len(hits)} file(s) matching {query!r}:')
+        for row in hits:
+            click.echo(f"  {row.get('Path')}  {row.get('Name') or ''}  "
+                       f"{row.get('Structure') or ''}  {row.get('Status') or ''}")
+    except Exception as exc:
+        click.echo(f'Error: {exc}', err=True)
+        sys.exit(3)
+
+
+@cli.command('self-test')
+@click.option('--json', 'as_json', is_flag=True, help='Print JSON instead of text')
+def self_test_cmd(as_json):
+    """Run offline self-tests (reference, manual, compare, redaction, find)."""
+    report = svc.run_self_tests()
+    if as_json:
+        click.echo(json.dumps(report, indent=2, default=str))
+    else:
+        click.echo(f"Self-test: {report['passed']}/{report['total']} passed")
+        for item in report['results']:
+            mark = '✓' if item['ok'] else '✗'
+            click.echo(f"  {mark} {item['name']}: {item['detail']}")
+    sys.exit(0 if report['ok'] else 1)
+
+
 @cli.command('readers')
 def readers_cmd():
     """List PC/SC smart card readers visible to this PC."""
@@ -429,8 +613,9 @@ def readers_cmd():
             import smartcard  # noqa: F401
             click.echo("No PC/SC readers found. Connect the reader; on Windows the Smart Card service must be running.")
         except ImportError:
-            click.echo("No PC/SC readers found: pyscard is not installed (pip install pyscard).")
-        sys.exit(1)
+            click.echo("No PC/SC readers found: pyscard is not installed (pip install 'ts48-esim-inspector[pcsc]' or pyscard).")
+        # Empty inventory is not a hard failure for scripts/CI; exit 0 with a clear message.
+        return
     click.echo("PC/SC readers:")
     for name in names:
         click.echo(f"  • {name}")
@@ -460,6 +645,127 @@ def check_reference():
             
     except Exception as e:
         click.echo(f"Error: {e}", err=True)
+        sys.exit(1)
+
+
+def _print_patch_summary(results):
+    summary = svc.summarize_patch_results(results)
+    for item in results:
+        if item.get('ok'):
+            click.echo(f"  ok  {item.get('key')}")
+        else:
+            click.echo(f"  !   {item.get('key')}: {item.get('error')}", err=True)
+    click.echo(f"Patch summary: {summary['ok']} ok, {summary['failed']} failed")
+    if summary['failed_keys']:
+        click.echo('Failed keys: ' + ', '.join(str(key) for key in summary['failed_keys']))
+    return summary
+
+
+def _collect_batch_paths(source: Path, pattern: str, recursive: bool):
+    matcher = source.rglob if recursive else source.glob
+    return sorted(path for path in matcher(pattern) if path.is_file())
+
+
+@cli.command('edit')
+@click.option('--input', '-i', 'input_path', required=True,
+              help='Profile dump/package/saved scan to edit (output is always JSON)')
+@click.option('--output', '-o', 'output_path', required=True, help='Output JSON profile path')
+@click.option('--key', help='Canonical file path to edit (e.g. ADF.USIM/6F3E)')
+@click.option('--hex', 'content_hex', help='New content as hex (transparent files)')
+@click.option('--records', 'records_text', help='Record hex values separated by commas or newlines')
+@click.option('--patch', 'patch_path', type=click.Path(exists=True), help='Patch JSON with an edits list')
+@click.option('--dry-run', is_flag=True, help='Validate edits without writing --output')
+@click.option('--pysim-path', help='Folder that contains pySim (for SAIP package decoding)')
+def edit_cmd(input_path, output_path, key, content_hex, records_text, patch_path, dry_run, pysim_path):
+    """Edit file content offline and save a JSON profile. Does not write to a card."""
+    if pysim_path:
+        svc.set_pysim_path(pysim_path)
+    if bool(patch_path) == bool(key):
+        raise click.UsageError('Give either --patch or --key (with --hex and/or --records).')
+    try:
+        profile = svc.load_file(input_path)
+        if patch_path:
+            results = svc.apply_patch(profile, svc.load_patch(patch_path))
+            summary = _print_patch_summary(results)
+            if summary['failed']:
+                click.echo(f"{summary['failed']} edit(s) failed; output not written.", err=True)
+                sys.exit(1)
+        else:
+            records = None
+            if records_text:
+                records = [part.strip() for part in records_text.replace('\n', ',').split(',') if part.strip()]
+            ok, message = svc.validate_file_content(
+                profile, key, content_hex=content_hex, records_hex=records)
+            if not ok:
+                click.echo(f'Error: {message}', err=True)
+                sys.exit(1)
+            svc.set_file_content(profile, key, content_hex=content_hex, records_hex=records)
+            click.echo(f'Updated {key} ({message})')
+        if dry_run:
+            click.echo('Dry run: no output written')
+            return
+        written = svc.save_profile_json(profile, output_path)
+        click.echo(f'Saved {written} (JSON only; not written to a card)')
+    except Exception as exc:
+        click.echo(f'Error: {exc}', err=True)
+        sys.exit(1)
+
+
+@cli.command('edit-batch')
+@click.option('--dir', 'input_dir', required=True, type=click.Path(exists=True, file_okay=False),
+              help='Folder of profile JSON files')
+@click.option('--glob', 'pattern', default='*.json', show_default=True, help='Filename glob inside --dir')
+@click.option('--patch', 'patch_path', required=True, type=click.Path(exists=True),
+              help='Patch JSON applied to each profile')
+@click.option('--out-dir', required=True, type=click.Path(file_okay=False),
+              help='Output folder (inputs are never overwritten)')
+@click.option('--recursive', '-r', is_flag=True, help='Match --glob under subfolders of --dir')
+@click.option('--dry-run', is_flag=True, help='Validate patches without writing under --out-dir')
+@click.option('--pysim-path', help='Folder that contains pySim (for SAIP package decoding)')
+def edit_batch_cmd(input_dir, pattern, patch_path, out_dir, recursive, dry_run, pysim_path):
+    """Apply one patch JSON to many profile files. Writes only under --out-dir."""
+    if pysim_path:
+        svc.set_pysim_path(pysim_path)
+    patch = svc.load_patch(patch_path)
+    source = Path(input_dir)
+    target = Path(out_dir)
+    if not dry_run:
+        target.mkdir(parents=True, exist_ok=True)
+    paths = _collect_batch_paths(source, pattern, recursive)
+    if not paths:
+        click.echo(f'No files matched {pattern} in {input_dir}', err=True)
+        sys.exit(1)
+    ok_count = failed_count = 0
+    total = len(paths)
+    click.echo(f'Applying patch to {total} profile(s)' + (' [dry-run]' if dry_run else ''))
+    for index, path in enumerate(paths, start=1):
+        label = str(path.relative_to(source)) if recursive else path.name
+        prefix = f'[{index}/{total}]'
+        try:
+            profile = svc.load_file(str(path))
+            results = svc.apply_patch(profile, patch)
+            summary = svc.summarize_patch_results(results)
+            if summary['failed']:
+                failed_count += 1
+                detail = '; '.join(
+                    f"{item.get('key')}: {item.get('error')}" for item in summary['errors'][:3])
+                more = '' if summary['failed'] <= 3 else f' (+{summary["failed"] - 3} more)'
+                click.echo(f'{prefix} FAIL {label}: {detail}{more}', err=True)
+                continue
+            if dry_run:
+                ok_count += 1
+                click.echo(f'{prefix} OK   {label} ({summary["ok"]} edit(s), dry-run)')
+                continue
+            out_path = target / path.relative_to(source) if recursive else target / path.name
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            svc.save_profile_json(profile, str(out_path))
+            ok_count += 1
+            click.echo(f'{prefix} OK   {label} -> {out_path} ({summary["ok"]} edit(s))')
+        except Exception as exc:
+            failed_count += 1
+            click.echo(f'{prefix} FAIL {label}: {exc}', err=True)
+    click.echo(f'Done: {ok_count} ok, {failed_count} failed' + (' (dry-run)' if dry_run else ''))
+    if failed_count:
         sys.exit(1)
 
 

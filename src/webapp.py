@@ -3,14 +3,15 @@ Browser GUI. A small HTTP server bound to 127.0.0.1 only, with a JSON API and a
 single-page front end in ``src/web``.
 
 Requests must name this machine in the Host header, and every POST must carry the
-``X-Inspector`` header, which a page from another site cannot add without a CORS
-grant this server never gives. The PIN travels only in the scan request body and is
-not logged or kept.
+per-session ``X-Inspector`` token (injected into the page from ``/api/meta``), which a
+page from another site cannot read without a CORS grant this server never gives. The
+PIN travels only in the scan request body and is not logged or kept.
 """
 
 import json
 import mimetypes
 import os
+import secrets
 import shutil
 import tempfile
 import threading
@@ -28,6 +29,9 @@ try:
     from .diff import MARKS
     from .euicc import euicc_rows
     from .exporters import SecretLeakError
+    from .help_topics import help_catalog
+    from .manual_view import render_user_manual
+    from .paths import find_user_manual
     from .security import redact_file_for_display
 except ImportError:
     import app_service as svc
@@ -35,6 +39,9 @@ except ImportError:
     from diff import MARKS
     from euicc import euicc_rows
     from exporters import SecretLeakError
+    from help_topics import help_catalog
+    from manual_view import render_user_manual
+    from paths import find_user_manual
     from security import redact_file_for_display
 
 WEB_DIR = Path(__file__).resolve().parent / 'web'
@@ -52,6 +59,7 @@ class State:
         self.workdir = Path(tempfile.mkdtemp(prefix='esim-inspector-'))
         self.uploads: Dict[str, Path] = {}
         self.downloads: Dict[str, Path] = {}
+        self.csrf = secrets.token_urlsafe(32)
 
     def log(self, message: str) -> None:
         with self.lock:
@@ -63,9 +71,63 @@ class State:
 STATE = State()
 
 
+def _path_allowed(path: Path) -> bool:
+    """Local FAE tool: allow explicit paths under home, cwd, temp, or the session workdir."""
+    if os.environ.get('INSPECTOR_ALLOW_ANY_PATH', '').strip() in ('1', 'true', 'yes'):
+        return True
+    resolved = path.resolve()
+    roots = [
+        STATE.workdir.resolve(),
+        Path.cwd().resolve(),
+        Path.home().resolve(),
+        Path(tempfile.gettempdir()).resolve(),
+    ]
+    for root in roots:
+        try:
+            resolved.relative_to(root)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def _safe_user_path(raw: str) -> Path:
+    if not raw or '\x00' in raw:
+        raise ValueError('Invalid path')
+    path = Path(raw).expanduser()
+    if not path.exists():
+        raise FileNotFoundError(f'File not found: {path}')
+    if not _path_allowed(path):
+        raise PermissionError(
+            'Path is outside the allowed folders (home, current directory, temp, session). '
+            'Move the file there, or set INSPECTOR_ALLOW_ANY_PATH=1 for this local session.'
+        )
+    return path.resolve()
+
+
+def _sanitize_baseline(baseline: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not baseline:
+        return baseline
+    cleaned = dict(baseline)
+    upload = cleaned.get('upload')
+    if upload and upload in STATE.uploads:
+        cleaned['path'] = str(STATE.uploads[upload])
+        return cleaned
+    raw = cleaned.get('path') or ''
+    if raw:
+        cleaned['path'] = str(_safe_user_path(raw))
+    return cleaned
+
+
 def _profile_summary(profile) -> Dict[str, Any]:
     if profile is None:
         return {}
+    edited_keys = sorted(getattr(profile, 'edited_keys', set()) or set())
+    rows = inventory_rows(profile)
+    for row in rows:
+        key = row.get('Path') or ''
+        row['Editable'] = svc.is_editable(profile, key)
+        row['Edited'] = key in edited_keys
     return {
         'source': profile.label,
         'source_type': profile.source_type,
@@ -74,10 +136,12 @@ def _profile_summary(profile) -> Dict[str, Any]:
         'coverage': profile.coverage,
         'package': profile.package,
         'applications': profile.applications,
-        'files': inventory_rows(profile),
+        'files': rows,
         'euicc': [list(pair) for pair in euicc_rows(profile.euicc)],
         'errors': profile.errors,
         'warnings': profile.warnings,
+        'edited': bool(getattr(profile, 'edited', False)),
+        'edited_keys': edited_keys,
     }
 
 
@@ -98,8 +162,9 @@ def _run_job(kind: str, target, *args) -> None:
     threading.Thread(target=worker, daemon=True).start()
 
 
-def _scan_job(kind, options, pin, depth, include_euicc, baseline):
-    profile = svc.scan(kind, options, pin=pin, depth=depth, include_euicc=include_euicc,
+def _scan_job(kind, options, pin, depth, include_euicc, baseline, pin2=None, adm=None, adm_ref=None):
+    profile = svc.scan(kind, options, pin=pin, pin2=pin2, adm=adm, adm_ref=adm_ref,
+                       depth=depth, include_euicc=include_euicc,
                        progress=STATE.log, should_stop=STATE.cancel.is_set)
     _finish_load(profile, baseline)
 
@@ -177,6 +242,18 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if route == '/api/meta':
                 return self._json(self._meta())
+            if route == '/api/help':
+                return self._json(help_catalog())
+            if route == '/api/self-test':
+                return self._json(svc.run_self_tests())
+            if route == '/api/inspect':
+                if STATE.profile is None:
+                    return self._error('Read a card or load a file first', 404)
+                return self._json(svc.inspect_profile(STATE.profile))
+            if route == '/api/find':
+                if STATE.profile is None:
+                    return self._error('Read a card or load a file first', 404)
+                return self._json({'query': query.get('q', ''), 'hits': svc.find_files(STATE.profile, query.get('q', ''))})
             if route == '/api/devices':
                 return self._json({'devices': svc.list_devices(query.get('kind', ''))})
             if route == '/api/job':
@@ -191,11 +268,15 @@ class Handler(BaseHTTPRequestHandler):
             if route == '/api/result':
                 return self._json(STATE.diff.to_dict() if STATE.diff else None)
             if route == '/api/file':
-                record = STATE.profile.files.get(query.get('key', '')) if STATE.profile else None
+                key = query.get('key', '')
+                record = STATE.profile.files.get(key) if STATE.profile else None
                 if record is None:
                     return self._error('No such file', 404)
                 safe = redact_file_for_display(record)
-                return self._json({key: value for key, value in safe.items() if key != 'content'})
+                payload = {name: value for name, value in safe.items() if name != 'content'}
+                payload['edit'] = svc.describe_edit_target(STATE.profile, key)
+                payload['edited'] = key in (getattr(STATE.profile, 'edited_keys', set()) or set())
+                return self._json(payload)
             if route.startswith('/api/download/'):
                 token = route.rsplit('/', 1)[-1]
                 path = STATE.downloads.get(token)
@@ -203,6 +284,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self._error('Expired download', 404)
                 return self._send(200, path.read_bytes(), mimetypes.guess_type(path.name)[0] or 'application/octet-stream',
                                   {'Content-Disposition': f'attachment; filename="{path.name}"'})
+            if route == '/manual':
+                manual = find_user_manual()
+                if not manual.is_file():
+                    return self._error('User Manual not found', 404)
+                page = render_user_manual(manual)
+                return self._send(200, page.encode('utf-8'), 'text/html; charset=utf-8')
+            if route == '/manual.md':
+                manual = find_user_manual()
+                if not manual.is_file():
+                    return self._error('User Manual not found', 404)
+                return self._send(200, manual.read_bytes(), 'text/markdown; charset=utf-8',
+                                  {'Content-Disposition': 'inline; filename="USER_MANUAL.md"'})
             return self._static(route)
         except Exception as exc:
             return self._error(str(exc), 500)
@@ -210,8 +303,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._host_ok():
             return self._error('Forbidden host', 403)
-        if self.headers.get('X-Inspector') != '1':
-            return self._error('Missing X-Inspector header', 403)
+        provided = self.headers.get('X-Inspector') or ''
+        if len(provided) != len(STATE.csrf) or not secrets.compare_digest(provided, STATE.csrf):
+            return self._error('Missing or invalid X-Inspector token', 403)
         route = urlparse(self.path).path
         try:
             if route == '/api/upload':
@@ -230,17 +324,24 @@ class Handler(BaseHTTPRequestHandler):
                 options = data.get('options') or {}
                 if data.get('kind') == 'simulated' and data.get('upload'):
                     options['source'] = str(STATE.uploads.get(data['upload'], ''))
+                baseline = _sanitize_baseline(data.get('baseline'))
                 _run_job('scan', _scan_job, data.get('kind', 'pcsc'), options, data.get('pin') or None,
-                         data.get('depth', 'catalog'), bool(data.get('include_euicc', True)), data.get('baseline'))
-                data.pop('pin', None)
+                         data.get('depth', 'catalog'), bool(data.get('include_euicc', True)), baseline,
+                         data.get('pin2') or None, data.get('adm') or None, data.get('adm_ref') or '0x0A')
+                for secret in ('pin', 'pin2', 'adm'):
+                    data.pop(secret, None)
                 return self._json({'started': True})
             if route == '/api/load':
                 if STATE.job.get('state') == 'running':
                     return self._error('A job is already running', 409)
-                path = str(STATE.uploads.get(data.get('upload', ''), '')) or data.get('path', '')
-                if not path or not Path(path).exists():
+                upload = data.get('upload', '')
+                if upload and upload in STATE.uploads:
+                    path = str(STATE.uploads[upload])
+                elif data.get('path'):
+                    path = str(_safe_user_path(str(data['path'])))
+                else:
                     return self._error('File not found')
-                _run_job('load', _load_job, path, data.get('baseline'))
+                _run_job('load', _load_job, path, _sanitize_baseline(data.get('baseline')))
                 return self._json({'started': True})
             if route == '/api/demo':
                 if STATE.job.get('state') == 'running':
@@ -248,13 +349,13 @@ class Handler(BaseHTTPRequestHandler):
                 path = svc.demo_scan_path()
                 if not path.is_file():
                     return self._error('Bundled sample profile is missing', 404)
-                baseline = data.get('baseline') or {'kind': 'ts48', 'variant': 'auto'}
+                baseline = _sanitize_baseline(data.get('baseline')) or {'kind': 'ts48', 'variant': 'auto'}
                 _run_job('demo', _load_job, str(path), baseline)
                 return self._json({'started': True, 'source': path.name})
             if route == '/api/compare':
                 if STATE.profile is None:
                     return self._error('Read a card or load a file first')
-                _compare(data.get('baseline') or {'kind': 'ts48'})
+                _compare(_sanitize_baseline(data.get('baseline')) or {'kind': 'ts48'})
                 return self._json(STATE.diff.to_dict() if STATE.diff else None)
             if route == '/api/cancel':
                 STATE.cancel.set()
@@ -267,7 +368,8 @@ class Handler(BaseHTTPRequestHandler):
                 base = 'esim-comparison' if STATE.diff else 'esim-inventory'
                 folder = STATE.workdir / uuid.uuid4().hex
                 (folder / 'out').mkdir(parents=True)
-                report = svc.make_report(STATE.profile, STATE.diff)
+                report = svc.make_report(STATE.profile, STATE.diff,
+                                         differences_only=bool(data.get('differences_only')))
                 written = svc.export_report(report, str(folder / 'out' / f'{base}-{stamp}.{fmt}'), fmt)
                 if len(written) > 1:
                     archive = shutil.make_archive(str(folder / f'{base}-{stamp}-csv'), 'zip', folder / 'out')
@@ -275,6 +377,48 @@ class Handler(BaseHTTPRequestHandler):
                 token = uuid.uuid4().hex
                 STATE.downloads[token] = written[0]
                 return self._json({'url': f'/api/download/{token}', 'name': written[0].name})
+            if route == '/api/save-scan':
+                if STATE.profile is None:
+                    return self._error('Nothing to save yet')
+                stamp = time.strftime('%Y%m%d-%H%M%S')
+                folder = STATE.workdir / uuid.uuid4().hex
+                folder.mkdir(parents=True)
+                written = svc.save_scan(STATE.profile, str(folder / f'esim-scan-{stamp}.json'))
+                token = uuid.uuid4().hex
+                STATE.downloads[token] = written
+                return self._json({'url': f'/api/download/{token}', 'name': written.name})
+            if route == '/api/file/validate':
+                if STATE.profile is None:
+                    return self._error('Read a card or load a file first')
+                key = data.get('key') or ''
+                ok, message = svc.validate_file_content(
+                    STATE.profile, key,
+                    content_hex=data.get('content_hex'),
+                    records_hex=data.get('records_hex'))
+                return self._json({'ok': ok, 'key': key, 'message': message})
+            if route == '/api/file/edit':
+                if STATE.profile is None:
+                    return self._error('Read a card or load a file first')
+                key = data.get('key') or ''
+                ok, message = svc.validate_file_content(
+                    STATE.profile, key,
+                    content_hex=data.get('content_hex'),
+                    records_hex=data.get('records_hex'))
+                if not ok:
+                    return self._error(message, 400)
+                svc.set_file_content(STATE.profile, key,
+                                     content_hex=data.get('content_hex'),
+                                     records_hex=data.get('records_hex'))
+                STATE.diff = None
+                STATE.log(f'Offline edit applied to {key} (not written to a card)')
+                return self._json({
+                    'ok': True,
+                    'key': key,
+                    'message': message,
+                    'edited': True,
+                    'edited_keys': sorted(getattr(STATE.profile, 'edited_keys', set()) or set()),
+                    'profile': _profile_summary(STATE.profile),
+                })
             if route == '/api/pysim':
                 svc.set_pysim_path(data.get('path') or None)
                 return self._json(svc.environment_status())
@@ -287,6 +431,7 @@ class Handler(BaseHTTPRequestHandler):
     def _meta(self) -> Dict[str, Any]:
         env = svc.environment_status()
         return {
+            'token': STATE.csrf,
             'interfaces': svc.INTERFACES,
             'interface_options': svc.INTERFACE_OPTIONS,
             'depths': svc.SCAN_DEPTHS,
@@ -310,7 +455,18 @@ class Handler(BaseHTTPRequestHandler):
         content_type = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
         if content_type.startswith('text/') or content_type.endswith('javascript'):
             content_type += '; charset=utf-8'
-        return self._send(200, target.read_bytes(), content_type)
+        body = target.read_bytes()
+        if name == 'index.html':
+            # Seed the CSRF token before the first POST (meta is fetched with GET).
+            marker = b'<head>'
+            inject = (
+                b'<head><meta name="inspector-token" content="'
+                + STATE.csrf.encode('ascii')
+                + b'">'
+            )
+            if marker in body:
+                body = body.replace(marker, inject, 1)
+        return self._send(200, body, content_type)
 
 
 def make_server(port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
