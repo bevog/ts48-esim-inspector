@@ -25,8 +25,9 @@ try:
     from .security import redact_file_for_display
     from .uicc_names import is_sensitive_key
     from .ui_theme import (
-        ACCENT, EDITED_BG, HEADER_BG, HEADER_FG, HEADER_MUTED, LINE, MONO_FONT, MONO_FONT_LG,
-        PANEL, SECRET_FG, TAG_COLORS, VERDICT_COLORS, WARN, WORKSPACE, apply_ttk_theme,
+        ACCENT, EDITED_BG, HEADER_BG, HEADER_FG, HEADER_MUTED, LINE, LOG_BG, LOG_FG, LOG_MUTED,
+        MONO_FONT, MONO_FONT_LG, PANEL, SECRET_FG, STATUS_BG, TAG_COLORS, VERDICT_COLORS, WARN,
+        WORKSPACE, apply_ttk_theme,
     )
 except ImportError:
     import app_service as svc
@@ -37,8 +38,9 @@ except ImportError:
     from security import redact_file_for_display
     from uicc_names import is_sensitive_key
     from ui_theme import (
-        ACCENT, EDITED_BG, HEADER_BG, HEADER_FG, HEADER_MUTED, LINE, MONO_FONT, MONO_FONT_LG,
-        PANEL, SECRET_FG, TAG_COLORS, VERDICT_COLORS, WARN, WORKSPACE, apply_ttk_theme,
+        ACCENT, EDITED_BG, HEADER_BG, HEADER_FG, HEADER_MUTED, LINE, LOG_BG, LOG_FG, LOG_MUTED,
+        MONO_FONT, MONO_FONT_LG, PANEL, SECRET_FG, STATUS_BG, TAG_COLORS, VERDICT_COLORS, WARN,
+        WORKSPACE, apply_ttk_theme,
     )
 
 APP_TITLE = 'TS.48 eSIM Profile Inspector'
@@ -96,7 +98,7 @@ class InspectorGUI:
         self._build_sidebar(side)
         self._build_main(main)
         self._build_log_dock(lower)
-        ttk.Label(root, textvariable=self.status, style='Status.TLabel', anchor=tk.W, padding=(8, 3)).pack(fill=tk.X, side=tk.BOTTOM)
+        self._build_status_bar(root)
         self.status.set('Ready. Card access is read-only.')
         self.root.after(100, self._drain_events)
         self._render_all()
@@ -107,25 +109,55 @@ class InspectorGUI:
         header.pack_propagate(False)
         left = tk.Frame(header, background=HEADER_BG)
         left.pack(side=tk.LEFT, fill=tk.Y, padx=10, pady=6)
-        tk.Label(left, text=APP_TITLE, background=HEADER_BG, foreground=HEADER_FG,
+        brand = tk.Frame(left, background=HEADER_BG)
+        brand.pack(anchor=tk.W)
+        tk.Label(brand, text='▣', background='#083356', foreground='#9ec4e8',
+                 font=('Segoe UI', 10, 'bold'), padx=6, pady=2,
+                 highlightbackground=HEADER_MUTED, highlightthickness=1).pack(side=tk.LEFT, padx=(0, 8))
+        titles = tk.Frame(brand, background=HEADER_BG)
+        titles.pack(side=tk.LEFT)
+        tk.Label(titles, text=APP_TITLE, background=HEADER_BG, foreground=HEADER_FG,
                  font=('Segoe UI', 11, 'bold')).pack(anchor=tk.W)
-        tk.Label(left, text='Profile inspection · comparison · offline content edit',
+        tk.Label(titles, text='Profile inspection · comparison · offline content edit',
                  background=HEADER_BG, foreground=HEADER_MUTED, font=('Segoe UI', 8)).pack(anchor=tk.W)
         right = tk.Frame(header, background=HEADER_BG)
         right.pack(side=tk.RIGHT, padx=10, pady=8)
         for text, bg, fg in (
-            ('READ-ONLY CARD', '#3a2a10', '#ffd99a'),
-            ('SECRETS REDACTED', '#22324a', '#d6e0ef'),
+            ('READ-ONLY', '#3a2a10', '#ffd99a'),
+            ('SECRETS REDACTED', '#123f66', '#d6e0ef'),
         ):
             tk.Label(right, text=text, background=bg, foreground=fg,
                      font=('Segoe UI', 8, 'bold'), padx=8, pady=2).pack(side=tk.LEFT, padx=3)
 
     def _build_log_dock(self, parent: ttk.Frame) -> None:
+        title = tk.Frame(parent, background=LOG_BG)
+        title.pack(fill=tk.X)
+        tk.Label(title, text='SESSION LOG', background=LOG_BG, foreground=LOG_MUTED,
+                 font=('Segoe UI', 8, 'bold'), padx=6, pady=2).pack(anchor=tk.W)
         self.log = scrolledtext.ScrolledText(
             parent, height=7, font=MONO_FONT, wrap=tk.WORD,
-            background='#0f1b2d', foreground='#d8e2f1', insertbackground='#d8e2f1',
-            borderwidth=0, highlightthickness=1, highlightbackground=LINE)
-        self.log.pack(fill=tk.BOTH, expand=True)
+            background=LOG_BG, foreground=LOG_FG, insertbackground=LOG_FG,
+            borderwidth=0, highlightthickness=0)
+        self.log.pack(fill=tk.BOTH, expand=True, padx=4, pady=(0, 4))
+
+    def _build_status_bar(self, root: tk.Tk) -> None:
+        bar = tk.Frame(root, background=STATUS_BG, highlightbackground=LINE, highlightthickness=1)
+        bar.pack(fill=tk.X, side=tk.BOTTOM)
+        ttk.Label(bar, textvariable=self.status, style='Status.TLabel', anchor=tk.W, padding=(8, 3)).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        for label, value in (
+            ('Mode', 'inspection / compare / offline edit'),
+            ('Card', 'read-only APDUs only'),
+            ('Secrets', 'never shown or exported'),
+        ):
+            ttk.Label(bar, text=f'{label}  ', style='StatusStrong.TLabel').pack(side=tk.LEFT)
+            ttk.Label(bar, text=value, style='Status.TLabel', padding=(0, 3, 12, 3)).pack(side=tk.LEFT)
+
+    @staticmethod
+    def _path_display(path: str) -> str:
+        """Indent nested UICC paths for a light tree cue in flat tables."""
+        if not path:
+            return path
+        return ('  ' * path.count('/')) + path
 
     # ------------------------------------------------------------ sidebar
     def _build_sidebar(self, side: ttk.Frame) -> None:
@@ -356,12 +388,12 @@ class InspectorGUI:
         ttk.Checkbutton(bar, text='Differences only', variable=self.only_diff, command=self._render_compare).pack(side=tk.LEFT, padx=8)
         split = ttk.PanedWindow(tab, orient=tk.VERTICAL)
         split.pack(fill=tk.BOTH, expand=True)
-        top = ttk.Frame(split)
+        top = ttk.LabelFrame(split, text='Comparison inventory', padding=2)
         bottom = ttk.LabelFrame(split, text='Selection detail', padding=4)
         split.add(top, weight=3)
         split.add(bottom, weight=2)
         self.compare_tree = self._tree(top, ('Mark', 'Path', 'Name', 'Expected', 'Actual', 'Details'),
-                                       (50, 210, 140, 170, 170, 360), height=12)
+                                       (50, 210, 140, 170, 170, 360), height=14)
         self.compare_tree.bind('<<TreeviewSelect>>', self._on_compare_select)
         self.compare_detail = self._detail_box(bottom, height=7)
         ttk.Label(tab, text='   '.join(f'{mark} {text}' for mark, text in MARKS.items()),
@@ -396,7 +428,7 @@ class InspectorGUI:
         split.add(detail_pane, weight=2)
 
         self.files_tree = self._tree(inventory, ('Path', 'Name', 'Structure', 'Size', 'Status', 'SW', 'Content'),
-                                     (220, 140, 100, 90, 100, 60, 360), height=12)
+                                     (240, 130, 95, 85, 95, 55, 340), height=14)
         self.files_tree.tag_configure('edited', background=EDITED_BG)
         self.files_tree.tag_configure('secret', foreground=SECRET_FG)
         self.files_tree.bind('<<TreeviewSelect>>', self._on_file_select)
@@ -635,7 +667,7 @@ class InspectorGUI:
                 continue
             key = f'r{index}'
             self.diff_rows[key] = row
-            path = row.key + ('  [critical]' if row.critical else '')
+            path = self._path_display(row.key) + ('  [critical]' if row.critical else '')
             tree.insert('', tk.END, iid=key, values=(row.mark, path, row.name, row.expected, row.actual, '; '.join(row.details)),
                         tags=(row.mark,))
         if self.diff.variant_fit:
@@ -711,7 +743,7 @@ class InspectorGUI:
             if row['Content'] == '[REDACTED]':
                 tags.append('secret')
             iid = key or None
-            tree.insert('', tk.END, iid=iid, values=(row['Path'], row['Name'], row['Structure'], row['Size'],
+            tree.insert('', tk.END, iid=iid, values=(self._path_display(row['Path']), row['Name'], row['Structure'], row['Size'],
                                                      row['Status'], row['SW'], row['Content']), tags=tuple(tags))
             if first_iid is None and iid:
                 first_iid = iid

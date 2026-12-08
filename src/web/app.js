@@ -42,6 +42,22 @@ function showError(message) {
 function setSessionStatus(text) {
   const node = $('#session-status');
   if (node && text) node.textContent = text;
+  const footer = $('#status-message');
+  if (footer && text) footer.replaceChildren(el('strong', {}, 'Status'), ' ' + text);
+}
+
+function syncLogTail() {
+  const full = $('#log');
+  const tail = $('#session-log-tail');
+  if (!full || !tail) return;
+  const lines = (full.textContent || '').trim().split('\n').filter(Boolean);
+  tail.textContent = lines.slice(-8).join('\n');
+  tail.scrollTop = tail.scrollHeight;
+}
+
+function pathCell(path) {
+  const depth = (path.match(/\//g) || []).length;
+  return el('td', { class: 'path', style: `padding-left:${0.45 + depth * 0.7}rem` }, path);
 }
 
 // ---------------------------------------------------------------- setup
@@ -50,7 +66,8 @@ async function init() {
   const meta = state.meta;
   const env = meta.environment;
   $('#env-pills').append(
-    el('span', { class: 'pill ro' }, 'Read-only'),
+    el('span', { class: 'pill ro' }, 'READ-ONLY'),
+    el('span', { class: 'pill' }, 'SECRETS REDACTED'),
     el('span', { class: 'pill' + (env.pcsc.includes('available') ? ' on' : '') }, env.pcsc.includes('available') ? 'PC/SC ready' : 'No pyscard'),
     el('span', { class: 'pill' + (env.pysim.startsWith('pySim available') ? ' on' : '') }, env.pysim.startsWith('pySim available') ? 'pySim decoder' : 'No pySim'),
   );
@@ -205,6 +222,7 @@ async function run() {
       await api('/api/load', { upload: token, path, baseline });
     }
     $('#log').textContent = '';
+    syncLogTail();
     state.logSeen = 0;
     startPolling();
   } catch (error) {
@@ -249,6 +267,7 @@ async function poll() {
       const line = job.log[job.log.length - 1];
       $('#progress-line').textContent = line;
       setSessionStatus(line);
+      syncLogTail();
     }
     state.logSeen = job.log_total;
     if (job.state !== 'running') {
@@ -286,6 +305,7 @@ async function refreshAll() {
     const edited = state.profile.edited ? ` · offline edits (${(state.profile.edited_keys || []).length})` : '';
     setSessionStatus(`Loaded ${state.profile.source}${edited}`);
   }
+  syncLogTail();
 }
 
 // ---------------------------------------------------------------- rendering
@@ -308,11 +328,13 @@ function renderResult() {
       el('div', { class: 'banner-text' }, `${profile.source} — no comparison was run.${editedNote}`));
   } else {
     banner.classList.add(VERDICT_CLASS[result.verdict]);
-    banner.append(el('div', { class: 'banner-title' }, result.verdict),
-      el('div', { class: 'banner-text' }, result.verdict_text),
-      el('div', { class: 'small' }, `Profile: ${result.profile} · Baseline: ${result.baseline}`),
-      el('ul', {}, result.reasons.map((reason) => el('li', {}, reason))));
-    if (result.notes.length) banner.append(el('ul', { class: 'small' }, result.notes.map((note) => el('li', {}, note))));
+    const reason = (result.reasons && result.reasons[0]) || result.verdict_text || '';
+    banner.append(
+      el('div', { class: 'banner-row' },
+        el('div', { class: 'banner-title' }, result.verdict),
+        el('div', { class: 'banner-text' }, reason)),
+      el('div', { class: 'small' }, `Profile: ${result.profile} · Baseline: ${result.baseline}`
+        + (result.reasons && result.reasons.length > 1 ? ` · ${result.reasons.length} reasons` : '')));
   }
   const chips = $('#chips');
   chips.replaceChildren();
@@ -328,12 +350,30 @@ function renderResult() {
   renderApps();
 }
 
+function showCompareSelection(row) {
+  const box = $('#compare-selection');
+  if (!box) return;
+  box.replaceChildren(
+    el('div', { class: 'selection-head' }, `${row.mark} ${row.name || row.key}`),
+    el('div', { class: 'mono small' }, row.key),
+    el('div', { class: 'selection-grid' },
+      el('span', {}, 'Status'), el('span', {}, row.status || ''),
+      el('span', {}, 'Expected'), el('span', {}, row.expected || ''),
+      el('span', {}, 'Actual'), el('span', {}, row.actual || ''),
+      el('span', {}, 'Details'), el('span', {}, (row.details || []).join('; ') || '—')),
+    el('button', { type: 'button', class: 'ghost', onclick: () => openDiff(row) }, 'Open full detail'));
+}
+
 function renderCompare() {
   const body = $('#compare-table tbody');
   body.replaceChildren();
   const result = state.result;
   $('#compare-empty').hidden = !!(result && result.rows.length);
-  if (!result) { $('#fit').hidden = true; return; }
+  if (!result) {
+    $('#fit').hidden = true;
+    $('#compare-count').textContent = '';
+    return;
+  }
   const text = $('#compare-filter').value.toLowerCase();
   const onlyDiff = $('#only-diff').checked;
   const rows = result.rows.filter((row) => {
@@ -342,10 +382,16 @@ function renderCompare() {
     if (!text) return true;
     return [row.key, row.name, row.details.join(' '), row.status].join(' ').toLowerCase().includes(text);
   });
+  $('#compare-count').textContent = `Showing ${rows.length} of ${result.rows.length}`;
   for (const row of rows) {
-    body.append(el('tr', { class: MARK_CLASS[row.mark] || '', onclick: () => openDiff(row) },
+    const path = pathCell(row.key);
+    if (row.critical) path.append(' ', el('span', { class: 'badge critical' }, 'critical'));
+    body.append(el('tr', {
+      class: MARK_CLASS[row.mark] || '',
+      onclick: () => { showCompareSelection(row); openDiff(row); },
+    },
       el('td', { class: 'mark', title: result.marks[row.mark] }, row.mark),
-      el('td', { class: 'path' }, row.key, row.critical ? [' ', el('span', { class: 'badge critical' }, 'critical')] : null),
+      path,
       el('td', {}, row.name),
       el('td', {}, row.expected),
       el('td', {}, row.actual),
@@ -358,7 +404,7 @@ function renderCompare() {
     fit.append(el('h3', {}, 'Baseline fit'), el('table', {},
       el('thead', {}, el('tr', {}, ['Baseline', 'Differences', 'Same', 'Verdict', ''].map((h) => el('th', {}, h)))),
       el('tbody', {}, result.variant_fit.map((item) => el('tr', {}, el('td', {}, item.baseline), el('td', {}, item.differences),
-        el('td', {}, item.same), el('td', {}, item.verdict), el('td', {}, item.best ? 'best fit' : '')))))); 
+        el('td', {}, item.same), el('td', {}, item.verdict), el('td', {}, item.best ? 'best fit' : ''))))));
   }
 }
 
@@ -392,11 +438,33 @@ function renderFiles() {
     const classes = [];
     if (row.Edited) classes.push('row-edited');
     if (row.Content === '[REDACTED]') classes.push('row-secret');
-    body.append(el('tr', { class: classes.join(' '), onclick: () => openFile(row.Path) },
-      el('td', { class: 'path' }, row.Path), el('td', {}, row.Name), el('td', {}, row.Structure), el('td', {}, row.Size),
+    body.append(el('tr', {
+      class: classes.join(' '),
+      onclick: () => { showFileSelection(row); openFile(row.Path); },
+    },
+      pathCell(row.Path), el('td', {}, row.Name), el('td', {}, row.Structure), el('td', {}, row.Size),
       el('td', { class: `status-${row.Status}` }, row.Status), el('td', { class: 'mono' }, row.SW),
       el('td', { class: 'mono' + (row.Content === '[REDACTED]' ? ' redacted' : '') }, row.Content)));
   }
+}
+
+function showFileSelection(row) {
+  const box = $('#files-selection');
+  if (!box) return;
+  const preview = row.Content === '[REDACTED]'
+    ? el('span', { class: 'redacted' }, '[REDACTED]')
+    : el('span', { class: 'mono' }, (row.Content || '').slice(0, 96) + ((row.Content || '').length > 96 ? '…' : ''));
+  box.replaceChildren(
+    el('div', { class: 'selection-head' }, row.Name || row.Path),
+    el('div', { class: 'mono small' }, row.Path),
+    el('div', { class: 'selection-grid' },
+      el('span', {}, 'Structure'), el('span', {}, row.Structure || ''),
+      el('span', {}, 'Size'), el('span', {}, row.Size || ''),
+      el('span', {}, 'Status'), el('span', { class: `status-${row.Status}` }, row.Status || ''),
+      el('span', {}, 'SW'), el('span', { class: 'mono' }, row.SW || ''),
+      el('span', {}, 'Editable'), el('span', {}, row.Editable ? 'yes' : 'no'),
+      el('span', {}, 'Content'), preview),
+    el('button', { type: 'button', class: 'ghost', onclick: () => openFile(row.Path) }, 'Open full detail / edit'));
 }
 
 function renderApps() {

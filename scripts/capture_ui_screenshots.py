@@ -77,20 +77,24 @@ def main():
         page.screenshot(path=str(OUT / 'browser-overview.png'), full_page=False)
 
         page.click('.tab[data-tab="files"]')
-        page.wait_for_timeout(400)
-        page.screenshot(path=str(OUT / 'browser-files.png'), full_page=False)
-
-        # Open first file row if present
-        row = page.query_selector('#files-table tbody tr')
+        page.wait_for_timeout(300)
+        row = page.query_selector('#files-table tbody tr:nth-child(2)') or page.query_selector('#files-table tbody tr')
         if row:
             row.click()
-            page.wait_for_timeout(500)
+            page.wait_for_timeout(450)
             page.screenshot(path=str(OUT / 'browser-file-detail.png'), full_page=False)
             page.click('#drawer-close')
-            page.wait_for_timeout(200)
+            page.wait_for_timeout(250)
+        page.screenshot(path=str(OUT / 'browser-files.png'), full_page=False)
 
         page.click('.tab[data-tab="compare"]')
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(250)
+        crow = page.query_selector('#compare-table tbody tr')
+        if crow:
+            crow.click()
+            page.wait_for_timeout(400)
+            page.click('#drawer-close')
+            page.wait_for_timeout(200)
         page.screenshot(path=str(OUT / 'browser-compare.png'), full_page=False)
         browser.close()
 

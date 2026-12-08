@@ -55,10 +55,15 @@ VERDICT_COLORS: Dict[str, str] = {
 UI_FONT = ('Segoe UI', 9)
 UI_FONT_BOLD = ('Segoe UI', 9, 'bold')
 TITLE_FONT = ('Segoe UI', 11, 'bold')
-VERDICT_FONT = ('Segoe UI', 14, 'bold')
+VERDICT_FONT = ('Segoe UI', 12, 'bold')
 MONO_FONT = ('Consolas', 9)
 MONO_FONT_LG = ('Consolas', 10)
 SMALL_FONT = ('Segoe UI', 8)
+STATUS_BG = '#e8edf2'
+LOG_BG = '#0f1b2d'
+LOG_FG = '#d8e2f1'
+LOG_MUTED = '#8ea2b8'
+SELECTED_ROW = '#c9daf0'
 
 # CSS custom properties for the browser GUI (kept in sync with the constants above).
 CSS_VARS = f"""
@@ -103,10 +108,11 @@ def apply_ttk_theme(style) -> None:
     style.configure('Header.TFrame', background=HEADER_BG)
     style.configure('Workspace.TFrame', background=WORKSPACE)
     style.configure('Toolbar.TFrame', background=PANEL_RAISED)
-    style.configure('Verdict.TLabel', background=PANEL, font=VERDICT_FONT, foreground=INK)
+    style.configure('Verdict.TLabel', background=PANEL_RAISED, font=VERDICT_FONT, foreground=INK)
+    style.configure('PaneTitle.TLabel', background=PANEL, foreground=ACCENT, font=UI_FONT_BOLD)
     style.configure('TLabelframe', background=PANEL, foreground=INK, bordercolor=LINE, relief='solid')
     style.configure('TLabelframe.Label', background=PANEL, foreground=ACCENT, font=UI_FONT_BOLD)
-    style.configure('TButton', background=PANEL_RAISED, foreground=INK, bordercolor=LINE, focusthickness=1, padding=(8, 3))
+    style.configure('TButton', background=PANEL_RAISED, foreground=INK, bordercolor=LINE, focusthickness=1, padding=(7, 2))
     style.map('TButton',
               background=[('active', ROW_HOVER), ('disabled', PANEL)],
               foreground=[('disabled', MUTED)])
@@ -119,35 +125,37 @@ def apply_ttk_theme(style) -> None:
     style.configure('TEntry', fieldbackground='#ffffff', foreground=INK, bordercolor=LINE, insertcolor=INK)
     style.configure('TCombobox', fieldbackground='#ffffff', foreground=INK, bordercolor=LINE, arrowsize=14)
     style.configure('TNotebook', background=WORKSPACE, borderwidth=0)
-    style.configure('TNotebook.Tab', background=PANEL_RAISED, foreground=MUTED, padding=(10, 4), font=UI_FONT)
+    style.configure('TNotebook.Tab', background=PANEL_RAISED, foreground=MUTED, padding=(9, 3), font=UI_FONT)
     style.map('TNotebook.Tab',
-              background=[('selected', PANEL), ('active', ROW_HOVER)],
+              background=[('selected', PANEL_RAISED), ('active', ROW_HOVER)],
               foreground=[('selected', ACCENT)])
     style.configure('Treeview',
                     background='#ffffff',
                     fieldbackground='#ffffff',
                     foreground=INK,
                     bordercolor=LINE,
-                    rowheight=22,
+                    rowheight=20,
                     font=UI_FONT)
     style.configure('Treeview.Heading',
-                    background=PANEL_RAISED,
+                    background='#e8edf2',
                     foreground=MUTED,
-                    font=UI_FONT_BOLD,
+                    font=SMALL_FONT,
                     bordercolor=LINE,
                     relief='flat')
     style.map('Treeview',
-              background=[('selected', '#c9daf0')],
+              background=[('selected', SELECTED_ROW)],
               foreground=[('selected', INK)])
     style.configure('Horizontal.TProgressbar', background=ACCENT, troughcolor=LINE_SOFT)
     style.configure('Vertical.TScrollbar', background=PANEL_RAISED, troughcolor=WORKSPACE, bordercolor=LINE)
     style.configure('Horizontal.TScrollbar', background=PANEL_RAISED, troughcolor=WORKSPACE, bordercolor=LINE)
-    style.configure('Status.TLabel', background='#e8edf2', foreground=INK, font=SMALL_FONT, relief='sunken')
+    style.configure('Status.TLabel', background=STATUS_BG, foreground=MUTED, font=SMALL_FONT, relief='flat')
+    style.configure('StatusStrong.TLabel', background=STATUS_BG, foreground=INK, font=SMALL_FONT)
 
 
 __all__ = [
     'HEADER_BG', 'HEADER_FG', 'HEADER_MUTED', 'ACCENT', 'ACCENT_INK', 'WORKSPACE', 'PANEL',
     'PANEL_RAISED', 'LINE', 'INK', 'MUTED', 'OK', 'OK_BG', 'BAD', 'BAD_BG', 'WARN', 'WARN_BG',
     'INFO_BG', 'EDITED_BG', 'SECRET_FG', 'TAG_COLORS', 'VERDICT_COLORS', 'UI_FONT', 'MONO_FONT',
-    'MONO_FONT_LG', 'CSS_VARS', 'apply_ttk_theme',
+    'MONO_FONT_LG', 'CSS_VARS', 'LOG_BG', 'LOG_FG', 'LOG_MUTED', 'STATUS_BG', 'SELECTED_ROW',
+    'apply_ttk_theme',
 ]
