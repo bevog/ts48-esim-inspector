@@ -9,10 +9,10 @@
 <body>
 <header class="topbar">
   <div class="brand">
-    <div class="logo" aria-hidden="true">◈</div>
+    <div class="logo" aria-hidden="true">▣</div>
     <div>
       <h1>TS.48 eSIM Profile Inspector</h1>
-      <p>Read every file of an eSIM profile and compare it with the GSMA TS.48 v7 Generic Test Profile or another profile.</p>
+      <p>Profile inspection · comparison · offline content edit</p>
     </div>
   </div>
   <div class="pills" id="env-pills"></div>
@@ -91,67 +91,102 @@
   </aside>
 
   <section class="content">
-    <div id="banner" class="banner empty">
-      <div class="banner-title">No profile yet</div>
-      <div class="banner-text">Choose a card interface and select <b>Read card and compare</b>, or open a dump or SAIP package.</div>
-    </div>
-    <div id="error" class="alert" hidden></div>
-    <div id="progress" class="progress" hidden>
-      <div class="spinner" aria-hidden="true"></div>
-      <div><div id="progress-title">Working…</div><div id="progress-line" class="mono small"></div></div>
-    </div>
-
-    <div class="chips" id="chips"></div>
-
-    <nav class="tabs" role="tablist">
-      <button type="button" class="tab active" data-tab="compare">Comparison</button>
-      <button type="button" class="tab" data-tab="files">Files</button>
-      <button type="button" class="tab" data-tab="apps">Applications</button>
-      <button type="button" class="tab" data-tab="euicc">eUICC</button>
-      <button type="button" class="tab" data-tab="log">Log</button>
-    </nav>
-
-    <div class="panel" data-panel="compare">
-      <div class="toolbar">
-        <input type="search" id="compare-filter" placeholder="Filter by path, name or detail">
-        <label class="check"><input type="checkbox" id="only-diff"> Differences only</label>
+    <div class="workspace-chrome">
+      <div id="banner" class="banner empty">
+        <div class="banner-title">No profile yet</div>
+        <div class="banner-text">Choose a card interface and select <b>Read card and compare</b>, or open a dump or SAIP package.</div>
       </div>
-      <div class="table-wrap"><table id="compare-table"><thead><tr><th>Mark</th><th>Path</th><th>Name</th><th>Expected</th><th>Actual</th><th>Details</th></tr></thead><tbody></tbody></table></div>
-      <div class="empty-state" id="compare-empty">The comparison appears here after a read.</div>
-      <div id="fit" class="fit" hidden></div>
-    </div>
-
-    <div class="panel" data-panel="files" hidden>
-      <div class="toolbar">
-        <input type="search" id="files-filter" placeholder="Filter by path, name, ID, app…">
-        <button type="button" class="ghost" id="files-filter-clear">Clear</button>
-        <label class="check"><input type="checkbox" id="show-missing"> Show missing</label>
-        <label class="check"><input type="checkbox" id="editable-only"> Editable only</label>
-        <span class="small" id="files-count"></span>
+      <div id="error" class="alert" hidden></div>
+      <div id="progress" class="progress" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <div><div id="progress-title">Working…</div><div id="progress-line" class="mono small"></div></div>
       </div>
-      <div id="files-edit-banner" class="edit-banner" hidden></div>
-      <div class="table-wrap"><table id="files-table"><thead><tr><th>Path</th><th>Name</th><th>Structure</th><th>Size</th><th>Status</th><th>SW</th><th>Content</th></tr></thead><tbody></tbody></table></div>
-      <div class="empty-state" id="files-empty">No files read yet.</div>
-    </div>
 
-    <div class="panel" data-panel="apps" hidden>
-      <div class="table-wrap"><table id="apps-table"><thead><tr><th>Mark</th><th>Application</th><th>Expected AID</th><th>Actual AID</th><th>In EF_DIR</th><th>Channel</th><th>Status</th></tr></thead><tbody></tbody></table></div>
-      <ul id="app-issues" class="issues"></ul>
-      <div id="secrets"></div>
-    </div>
+      <div class="chips" id="chips"></div>
 
-    <div class="panel" data-panel="euicc" hidden>
-      <div class="table-wrap"><table id="euicc-table"><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody></tbody></table></div>
-      <div class="empty-state" id="euicc-empty">eUICC information appears here after a card read.</div>
-    </div>
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="compare">Comparison</button>
+        <button type="button" class="tab" data-tab="files">Files</button>
+        <button type="button" class="tab" data-tab="apps">Applications</button>
+        <button type="button" class="tab" data-tab="euicc">eUICC</button>
+        <button type="button" class="tab" data-tab="log">Log</button>
+      </nav>
 
-    <div class="panel" data-panel="log" hidden>
-      <pre id="log" class="log"></pre>
-    </div>
+      <div class="panel" data-panel="compare">
+        <div class="toolbar">
+          <input type="search" id="compare-filter" placeholder="Filter by path, name or detail">
+          <label class="check"><input type="checkbox" id="only-diff"> Differences only</label>
+          <span class="small" id="compare-count"></span>
+        </div>
+        <div class="split-view">
+          <div class="inventory-pane">
+            <div class="pane-title">Comparison inventory</div>
+            <div class="table-wrap"><table id="compare-table"><thead><tr><th>Mark</th><th>Path</th><th>Name</th><th>Expected</th><th>Actual</th><th>Details</th></tr></thead><tbody></tbody></table></div>
+            <div class="empty-state" id="compare-empty">The comparison appears here after a read.</div>
+          </div>
+          <div class="detail-pane">
+            <div class="pane-title">Selection detail</div>
+            <div id="compare-selection" class="selection-body">Select a row to inspect differences.</div>
+          </div>
+        </div>
+        <div id="fit" class="fit" hidden></div>
+      </div>
 
-    <section id="legend" class="legend"></section>
+      <div class="panel" data-panel="files" hidden>
+        <div class="toolbar">
+          <input type="search" id="files-filter" placeholder="Filter by path, name, ID, app…">
+          <button type="button" class="ghost" id="files-filter-clear">Clear</button>
+          <label class="check"><input type="checkbox" id="show-missing"> Show missing</label>
+          <label class="check"><input type="checkbox" id="editable-only"> Editable only</label>
+          <span class="small" id="files-count"></span>
+        </div>
+        <div id="files-edit-banner" class="edit-banner" hidden></div>
+        <div class="split-view">
+          <div class="inventory-pane">
+            <div class="pane-title">File inventory</div>
+            <div class="table-wrap"><table id="files-table"><thead><tr><th>Path</th><th>Name</th><th>Structure</th><th>Size</th><th>Status</th><th>SW</th><th>Content</th></tr></thead><tbody></tbody></table></div>
+            <div class="empty-state" id="files-empty">No files read yet.</div>
+          </div>
+          <div class="detail-pane">
+            <div class="pane-title">File properties / content</div>
+            <div id="files-selection" class="selection-body">Select a file to inspect. Secrets stay redacted; edits stay offline.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" data-panel="apps" hidden>
+        <div class="table-wrap"><table id="apps-table"><thead><tr><th>Mark</th><th>Application</th><th>Expected AID</th><th>Actual AID</th><th>In EF_DIR</th><th>Channel</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+        <ul id="app-issues" class="issues"></ul>
+        <div id="secrets"></div>
+      </div>
+
+      <div class="panel" data-panel="euicc" hidden>
+        <div class="table-wrap"><table id="euicc-table"><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody></tbody></table></div>
+        <div class="empty-state" id="euicc-empty">eUICC information appears here after a card read.</div>
+      </div>
+
+      <div class="panel" data-panel="log" hidden>
+        <pre id="log" class="log"></pre>
+      </div>
+
+      <section id="legend" class="legend"></section>
+    </div>
+    <div class="log-dock" aria-live="polite">
+      <div class="log-dock-head">
+        <div class="log-dock-title">Session log</div>
+        <div id="session-status" class="mono small">Ready. Card access is read-only.</div>
+      </div>
+      <pre id="session-log-tail" class="log-tail mono"></pre>
+    </div>
   </section>
 </main>
+
+<footer class="status-bar">
+  <span id="status-message"><strong>Ready</strong> Card access is read-only.</span>
+  <span><strong>Mode</strong> inspection / compare / offline edit</span>
+  <span><strong>Card</strong> read-only APDUs only</span>
+  <span><strong>Secrets</strong> never shown or exported</span>
+</footer>
 
 <div id="drawer" class="drawer" hidden>
   <div class="drawer-inner">
