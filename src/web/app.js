@@ -672,9 +672,12 @@ function renderResult() {
     maybeAutoOnlyDiff(result);
     banner.classList.add(VERDICT_CLASS[result.verdict]);
     const diffCount = Object.entries(result.counts || {}).reduce((sum, [mark, count]) => sum + (DIFF_MARKS.has(mark) ? count : 0), 0);
-    banner.append(el('div', { class: 'banner-title' }, result.verdict),
+    const summaryLine = result.summary_text
+      || ((result.summary || []).map((item) => `${item.label} ${item.count}`).join(', '));
+    banner.append(el('div', { class: 'banner-title' }, `${result.verdict_label || result.verdict} · ${result.verdict}`),
       el('div', { class: 'banner-text' }, result.verdict_text),
       el('div', { class: 'small' }, `Profile: ${result.profile} · Baseline: ${result.baseline}` + (diffCount ? ` · ${diffCount} difference mark(s)` : '')),
+      summaryLine ? el('div', { class: 'summary-line' }, summaryLine) : null,
       el('ul', {}, result.reasons.map((reason) => el('li', {}, reason))));
     if (result.notes.length) banner.append(el('ul', { class: 'small' }, result.notes.map((note) => el('li', {}, note))));
   }
@@ -682,10 +685,16 @@ function renderResult() {
   chips.replaceChildren();
   if (result) {
     chips.append(el('button', { type: 'button', class: 'chip' + (state.markFilter ? '' : ' active'), onclick: () => { state.markFilter = null; renderResult(); } }, `All ${result.rows.length}`));
-    for (const [mark, count] of Object.entries(result.counts)) {
-      if (!count) continue;
-      chips.append(el('button', { type: 'button', class: 'chip' + (state.markFilter === mark ? ' active' : ''), title: result.marks[mark],
-        onclick: () => { state.markFilter = state.markFilter === mark ? null : mark; renderResult(); } }, `${mark} ${count}`));
+    const summary = (result.summary && result.summary.length)
+      ? result.summary
+      : Object.entries(result.counts || {}).filter(([, count]) => count).map(([mark, count]) => ({
+        mark, count, label: (result.summary_labels && result.summary_labels[mark]) || mark, meaning: result.marks[mark],
+      }));
+    for (const item of summary) {
+      chips.append(el('button', { type: 'button', class: 'chip' + (state.markFilter === item.mark ? ' active' : ''),
+        title: item.meaning || (result.marks && result.marks[item.mark]) || '',
+        onclick: () => { state.markFilter = state.markFilter === item.mark ? null : item.mark; renderResult(); } },
+        `${item.mark} ${item.label} ${item.count}`));
     }
   }
   renderCompare();
@@ -720,9 +729,10 @@ function renderCompare() {
   fit.hidden = !result.variant_fit.length;
   if (result.variant_fit.length) {
     fit.append(el('h3', {}, 'Baseline fit'), el('table', {},
-      el('thead', {}, el('tr', {}, ['Baseline', 'Differences', 'Same', 'Verdict', ''].map((h) => el('th', {}, h)))),
+      el('thead', {}, el('tr', {}, ['Baseline', 'Differences', 'Same', 'Verdict', 'Fit'].map((h) => el('th', {}, h)))),
       el('tbody', {}, result.variant_fit.map((item) => el('tr', {}, el('td', {}, item.baseline), el('td', {}, item.differences),
-        el('td', {}, item.same), el('td', {}, item.verdict), el('td', {}, item.best ? 'best fit' : '')))))); 
+        el('td', {}, item.same), el('td', {}, item.verdict),
+        el('td', {}, item.fit_label || (item.best ? 'Best fit' : 'Not fit')))))));
   }
 }
 

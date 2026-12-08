@@ -1581,8 +1581,11 @@ When a comparison was run, exports **mark the difference between the test profil
 
 - Columns / fields are labeled **Test profile (baseline)** and **Readout profile** (not just “Expected / Actual”)
 - A **Difference** column explains each mark in plain language (e.g. “In test profile, missing in readout”)
+- A **Result summary** lists counts with plain labels: **Passed**, **Not fit**, **Missing**, **Extra**, **Outside baseline**, **Not scanned**, **Not readable**, **Secrets**
+- Baseline-fit tables use **Best fit** / **Not fit** (and Incomplete) instead of only a bare verdict
 - A dedicated **Differences** section/sheet lists only ≠ / − / + (and secret mismatches), with differing bytes highlighted
 - CSV also writes `*_differences.csv` alongside the full comparison table
+- Batch `summary.md` / `summary.json` report **Passed** / **Not fit** / Incomplete / Error totals
 
 | Format | Contents |
 |---|---|
