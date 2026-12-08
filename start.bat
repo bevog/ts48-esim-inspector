@@ -1,5 +1,5 @@
 @echo off
-REM TS.48 eSIM Profile Inspector - desktop GUI
+REM TS.48 eSIM Profile Inspector - one-app launcher (browser GUI)
 cd /d "%~dp0"
 
 python --version >nul 2>&1
@@ -10,7 +10,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-python -c "import openpyxl, docx, pptx, serial" >nul 2>&1
+python -c "import openpyxl, docx, pptx, serial, click" >nul 2>&1
 if errorlevel 1 (
     echo Installing dependencies...
     python -m pip install -r requirements.txt
@@ -21,7 +21,7 @@ if errorlevel 1 (
     )
 )
 
-python -m src.gui
+python -m src.cli serve %*
 if errorlevel 1 (
     echo.
     echo The application exited with error code %ERRORLEVEL%

@@ -25,7 +25,12 @@ except ImportError:
     from saip import find_der_files, read_all_packages
     from uicc_names import canonical_key, is_sensitive_key
 
-VARIANT_DIR = Path(__file__).resolve().parent.parent / 'reference_data' / 'ts48_v7'
+try:
+    from .paths import variant_dir as _variant_dir
+except ImportError:
+    from paths import variant_dir as _variant_dir
+
+VARIANT_DIR = _variant_dir()
 TS48_VARIANTS = ['BER-TLV-RAM', 'BER-TLV-NoRAM', 'NoBER-TLV-RAM', 'NoBER-TLV-NoRAM']
 SUMMARY_LABEL = 'TS.48 v7 summary (bundled, partial)'
 

@@ -14,6 +14,7 @@ try:
     from .diff import DiffResult, VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH, compare, fit_variants
     from .exporters import FORMATS, Report, check_no_secrets, export
     from .profile_reader import ProfileData, detect_format_and_read
+    from .profile_tools import file_detail, find_files, inspect_profile, run_self_tests
     from .reference_loader import load_reference
     from .saip import pysim_status, set_pysim_path
     from .transports import INTERFACES, list_devices
@@ -23,12 +24,18 @@ except ImportError:
     from diff import DiffResult, VERDICT_DIFFERS, VERDICT_INCOMPLETE, VERDICT_MATCH, compare, fit_variants
     from exporters import FORMATS, Report, check_no_secrets, export
     from profile_reader import ProfileData, detect_format_and_read
+    from profile_tools import file_detail, find_files, inspect_profile, run_self_tests
     from reference_loader import load_reference
     from saip import pysim_status, set_pysim_path
     from transports import INTERFACES, list_devices
 
-_ROOT = Path(__file__).resolve().parent.parent
-DEMO_SCAN_RELATIVE = Path('reference_data') / 'demo_scan.json'
+try:
+    from .paths import project_root, reference_roots
+except ImportError:
+    from paths import project_root, reference_roots
+
+_ROOT = project_root() or Path(__file__).resolve().parent.parent
+DEMO_SCAN_NAME = 'demo_scan.json'
 BATCH_INPUT_SUFFIXES = {'.json', '.txt', '.hex', '.der', '.upp', '.bin', '.zip'}
 _SAFE_STEM = re.compile(r'[^A-Za-z0-9._-]+')
 
@@ -122,7 +129,11 @@ def load_file(path: str) -> ProfileData:
 
 def demo_scan_path() -> Path:
     """Bundled sample profile for one-click try-without-hardware walks."""
-    return _ROOT / DEMO_SCAN_RELATIVE
+    for root in reference_roots():
+        candidate = root / DEMO_SCAN_NAME
+        if candidate.is_file():
+            return candidate
+    return reference_roots()[0] / DEMO_SCAN_NAME
 
 
 def load_demo() -> ProfileData:
@@ -436,4 +447,5 @@ __all__ = ['INTERFACES', 'INTERFACE_OPTIONS', 'SCAN_DEPTHS', 'BASELINE_KINDS', '
            'discover_batch_inputs', 'batch_validate', 'list_devices', 'ts48_variant_choices',
            'environment_status', 'check_setup', 'set_pysim_path', 'set_file_content', 'apply_patch',
            'load_patch', 'save_profile_json', 'is_editable', 'describe_edit_target',
-           'validate_file_content', 'summarize_patch_results']
+           'validate_file_content', 'summarize_patch_results',
+           'inspect_profile', 'find_files', 'file_detail', 'run_self_tests']

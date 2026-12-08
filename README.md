@@ -145,8 +145,8 @@ Generate professional reports in multiple formats:
 1. **Download** `TS48-eSIM-Inspector-2.0.0-win64.zip`
 2. **Extract** to any folder (e.g., `C:\TS48-Inspector`)
 3. **Run** launchers:
-   - `Start Desktop GUI.bat` — Native Windows interface
-   - `Start Browser GUI.bat` — Web interface
+   - `Start App.bat` — One app (browser GUI at http://127.0.0.1:48148/)
+   - `Start Desktop GUI.bat` — Optional desktop window for the same app
    - `Check Setup.bat` — Verify readers detected
 
 **What's Included:**
@@ -213,8 +213,8 @@ pip install pyftdi
 
 | Interface | Windows (Portable) | Source Install |
 |---|---|---|
-| **Desktop GUI** | Double-click `Start Desktop GUI.bat` | `python -m src.gui` |
-| **Browser GUI** | Double-click `Start Browser GUI.bat` | `python -m src.cli serve` |
+| **One app (browser)** | Double-click `Start App.bat` | `./start.sh` or `python -m src.cli serve` |
+| **Desktop GUI** | Double-click `Start Desktop GUI.bat` | `./start_desktop.sh` or `python -m src.gui` |
 | **Command Line** | `Command Prompt Here.bat` | `python -m src.cli --help` |
 
 **Step 2: Connect Hardware**
@@ -412,8 +412,9 @@ ts48-esim-inspector/
 ├── LICENSE                       # License
 ├── requirements.txt              # Python dependencies
 ├── setup.py                      # Package metadata
-├── start.bat / start_web.bat     # Windows launchers
-├── start.sh / start_web.sh       # Linux / macOS launchers
+├── start.bat / start.sh          # One-app launcher (browser GUI)
+├── start_desktop.bat / .sh       # Optional desktop GUI
+├── start_web.bat / start_web.sh  # Compatibility aliases for start.*
 └── .gitignore                    # Git exclusions
 ```
 
@@ -608,32 +609,13 @@ for r in results:
 
 ## Contributing
 
-Contributions welcome! Please:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Make your changes with tests
-4. Commit (`git commit -m 'Add amazing feature'`)
-5. Push (`git push origin feature/amazing-feature`)
-6. Open a Pull Request
-
-**Development Setup:**
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, and PR expectations. Security reports: [SECURITY.md](SECURITY.md).
 
 ```bash
-# Clone repository
 git clone https://github.com/bevog/ts48-esim-inspector.git
 cd ts48-esim-inspector
-
-# Install dependencies
-pip install -r requirements.txt
-pip install -r requirements-dev.txt  # If exists
-
-# Run tests
+pip install -e ".[dev]"
 python -m pytest
-
-# Check code style
-black --check src/
-flake8 src/
 ```
 
 ---

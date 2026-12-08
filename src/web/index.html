@@ -15,13 +15,55 @@
       <p>Read every file of an eSIM profile and compare it with the GSMA TS.48 v7 Generic Test Profile or another profile.</p>
     </div>
   </div>
-  <div class="pills" id="env-pills"></div>
+  <div class="topbar-actions">
+    <div class="using-menu" id="tools-menu">
+      <button type="button" class="ghost using-toggle" id="tools-toggle" aria-haspopup="true" aria-expanded="false">Tools ▾</button>
+      <div class="using-panel" id="tools-panel" hidden>
+        <div class="using-panel-head">
+          <strong>Tools</strong>
+          <span class="hint">Inspect, search, self-test</span>
+        </div>
+        <div class="using-topics">
+          <button type="button" class="using-topic" id="tool-inspect"><strong>Inspect current profile</strong><span>File counts, critical TS.48 files, apps</span></button>
+          <button type="button" class="using-topic" id="tool-find"><strong>Find files</strong><span>Search path / name / file ID</span></button>
+          <button type="button" class="using-topic" id="tool-copy-verdict"><strong>Copy verdict</strong><span>Clipboard summary for tickets</span></button>
+          <button type="button" class="using-topic" id="tool-self-test"><strong>Run offline self-test</strong><span>Reference, manual, compare, redaction</span></button>
+        </div>
+      </div>
+    </div>
+    <div class="using-menu" id="using-menu">
+      <button type="button" class="ghost using-toggle" id="using-toggle" aria-haspopup="true" aria-expanded="false">Using ▾</button>
+      <div class="using-panel" id="using-panel" hidden>
+        <div class="using-panel-head">
+          <strong>Using the Inspector</strong>
+          <span class="hint">Guides + full User Manual (F1)</span>
+        </div>
+        <div id="using-topics" class="using-topics"></div>
+        <div class="using-panel-foot">
+          <a class="using-link" id="open-manual" href="/manual" target="_blank" rel="noopener">Open User Manual</a>
+          <a class="using-link" href="/manual.md" target="_blank" rel="noopener">Download Markdown</a>
+        </div>
+      </div>
+    </div>
+    <div class="pills" id="env-pills"></div>
+  </div>
 </header>
 
 <div class="view-toggle" id="view-toggle" role="tablist" aria-label="Setup or results">
   <button type="button" class="seg active" data-view="setup">Setup</button>
   <button type="button" class="seg" data-view="results">Results</button>
 </div>
+<aside id="help-drawer" class="help-drawer" hidden>
+  <div class="help-drawer-inner">
+    <button type="button" class="close" id="help-close" aria-label="Close">×</button>
+    <h3 id="help-title"></h3>
+    <p id="help-summary" class="hint"></p>
+    <div id="help-body" class="help-body"></div>
+    <p class="help-actions">
+      <a id="help-manual-link" href="/manual" target="_blank" rel="noopener">Open this section in the User Manual</a>
+    </p>
+  </div>
+</aside>
 
 <main class="layout">
   <aside class="sidebar" id="sidebar">

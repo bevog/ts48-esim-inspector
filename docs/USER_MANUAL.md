@@ -813,10 +813,15 @@ The browser GUI is served by the app on `127.0.0.1:48148` and is reachable only 
 
 #### Power User Tips
 
+**Using menu / User Manual:**
+- **F1** or **Using** — short guides for marks, baselines, interfaces, security, export, troubleshooting
+- Each topic opens the matching section of this User Manual (`/manual` in the browser GUI)
+
 **Keyboard Shortcuts (varies by platform):**
-- **Ctrl+F / Cmd+F** — Search within comparison results (browser GUI)
-- **Ctrl+C / Cmd+C** — Copy selected file content
-- **Escape** — Cancel current operation
+- **F1** — Open Using help
+- **Escape** — Close help drawer / file drawer
+- **Ctrl+F / Cmd+F** — Browser find within the page
+- **Ctrl+C / Cmd+C** — Copy selected text
 
 **Workflow Optimization:**
 1. **Use "Compare again"** — Re-run comparison with different baseline without re-reading card
@@ -1959,9 +1964,20 @@ log_validation('validation_history.db', 'PROFILE_001', 'MATCH', 'report.json')
 
 | Action | Desktop GUI | Browser GUI |
 |---|---|---|
-| **Close detail drawer** | — | Escape |
+| **Open Using help** | F1 (also **Using** / **Help** menus) | F1 (also **Using ▾** in the top bar) |
+| **Close help / drawer** | Escape | Escape |
 | **Focus comparison/files filter** | — | `/` (when not typing in a field) |
 | **Copy path / hex** | Select text, Ctrl+C | Drawer buttons **Copy path** / **Copy hex** |
+| **Cancel operation** | Cancel button | Cancel button / Escape closes overlays |
+| **Search in page** | OS / widget find where available | Browser find (Ctrl+F / Cmd+F) |
+| **Copy selection** | Ctrl+C / Cmd+C | Ctrl+C / Cmd+C |
+
+### Using menu and User Manual
+
+Both GUIs include a **Using** menu with short guides (quick start, difference marks, baselines, interfaces, security, export, troubleshooting, CLI). Each topic links into the matching section of this User Manual.
+
+- **Desktop:** menu bar → **Using** or **Help → Using the Inspector** (F1). **User Manual…** opens `docs/USER_MANUAL.md` (and `/manual` if the browser GUI is already running).
+- **Browser:** **Using ▾** in the header. **Open User Manual** serves a rendered copy at `http://127.0.0.1:48148/manual` (Markdown also at `/manual.md`).
 
 ### File Organization Best Practices
 
@@ -2008,6 +2024,9 @@ Run from the app folder as `python -m src.cli <command>`.
 | `batch-validate ./dumps --baseline file --baseline-file golden.json --out-dir reports` | Batch validate a folder/glob; writes summary.md/json |
 | `build-reference --package TS48_v7.0_SAIP2.3.zip --pysim-path D:\pysim-master\pysim-master` | Build the per-variant TS.48 baselines |
 | `serve [--port 48148] [--no-browser]` | Start the browser GUI |
+| `inspect -i scan.json [--file ADF.USIM/6F3E] [--json]` | Summarize a dump/package (counts, critical files, apps, eUICC) |
+| `find -i scan.json QUERY` | Search file path / name / ID inside a dump or package |
+| `self-test [--json]` | Offline install checks (reference, manual, compare, redaction, find) |
 | `interfaces` | List the interfaces, their settings, the devices found and the optional components |
 | `readers` | List PC/SC readers |
 | `show-reference --critical-only` / `check-reference` | Show or check the bundled summary |

@@ -3,6 +3,7 @@
 import http.client
 import json
 import time
+from pathlib import Path
 
 from tests.synthetic import FAKE_SECRET, build_profile
 
@@ -21,8 +22,13 @@ def request(port, method, path, body=None, headers=None, host='127.0.0.1'):
     return response.status, data, dict(response.getheaders())
 
 
+def csrf_token(port):
+    meta = json.loads(request(port, 'GET', '/api/meta')[1])
+    return meta['token']
+
+
 def post(port, path, body=None, **kwargs):
-    headers = {'X-Inspector': '1'}
+    headers = {'X-Inspector': csrf_token(port)}
     headers.update(kwargs.pop('headers', {}))
     return request(port, 'POST', path, body if body is not None else {}, headers=headers, **kwargs)
 
@@ -50,12 +56,49 @@ def test_static_page_and_meta(server):
     status, data, headers = request(server, 'GET', '/')
     assert status == 200 and b'TS.48 eSIM Profile Inspector' in data
     assert b'Try sample profile' in data
+    assert b'Using' in data
     assert 'default-src' in headers['Content-Security-Policy']
     meta = json.loads(request(server, 'GET', '/api/meta')[1])
     assert set(meta['interfaces']) == {'pcsc', 'at', 'spi', 'i2c', 'i3c', 'simulated'}
     assert set(meta['formats']) == {'md', 'json', 'xlsx', 'csv', 'docx', 'pptx'}
     assert meta['demo_available'] is True
     assert meta['environment']['demo_scan'] is True
+
+
+def test_help_catalog_and_manual_pages(server):
+    status, data, _ = request(server, 'GET', '/api/help')
+    assert status == 200
+    help_data = json.loads(data)
+    assert len(help_data['topics']) >= 6
+    assert help_data['topics'][0]['manual_url'].startswith('/manual#')
+    assert any(topic['id'] == 'tools' for topic in help_data['topics'])
+
+    status, page, headers = request(server, 'GET', '/manual')
+    assert status == 200
+    assert 'text/html' in headers.get('Content-Type', '')
+    assert b'User Manual' in page or b'TS.48' in page
+
+    status, md, headers = request(server, 'GET', '/manual.md')
+    assert status == 200
+    assert b'Using menu and User Manual' in md
+
+    status, data, _ = request(server, 'GET', '/')
+    assert b'Tools' in data
+
+    status, data, _ = request(server, 'GET', '/api/self-test')
+    assert status == 200
+    report = json.loads(data)
+    assert report['ok'] is True
+    assert report['passed'] == report['total']
+
+
+def test_inspect_and_find_require_profile(server):
+    from src import webapp
+    with webapp.STATE.lock:
+        webapp.STATE.profile = None
+        webapp.STATE.diff = None
+    assert request(server, 'GET', '/api/inspect')[0] == 404
+    assert request(server, 'GET', '/api/find?q=GID')[0] == 404
 
 
 def test_foreign_host_is_refused(server):
@@ -67,8 +110,27 @@ def test_post_without_inspector_header_is_refused(server):
     assert status == 403
 
 
+def test_post_with_wrong_inspector_token_is_refused(server):
+    status, _, _ = request(
+        server, 'POST', '/api/cancel', {}, headers={'Host': f'127.0.0.1:{server}', 'X-Inspector': '1'}
+    )
+    assert status == 403
+
+
 def test_path_traversal_is_refused(server):
     assert request(server, 'GET', '/../webapp.py')[0] == 404
+
+
+def test_load_rejects_path_outside_allowed_roots(server, monkeypatch, tmp_path):
+    monkeypatch.delenv('INSPECTOR_ALLOW_ANY_PATH', raising=False)
+    outside = Path('/etc/passwd')
+    if not outside.exists():
+        pytest.skip('/etc/passwd not present')
+    # Force empty allow-list roots by pretending home/cwd/temp are elsewhere
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    status, data, _ = post(server, '/api/load', {'path': str(outside), 'baseline': {'kind': 'none'}})
+    assert status == 400
+    assert b'outside the allowed folders' in data or b'File not found' in data or b'Path' in data
 
 
 def test_simulated_scan_compare_and_export(server, tmp_path):
@@ -104,7 +166,14 @@ def test_simulated_scan_compare_and_export(server, tmp_path):
         assert 'attachment' in headers['Content-Disposition']
 
 
-def test_compare_again_against_summary_is_not_a_match(server):
+def test_compare_again_against_summary_is_not_a_match(server, tmp_path):
+    source = saved_scan(tmp_path)
+    status, data, _ = post(server, '/api/upload', source.read_bytes(), headers={'X-Filename': 'scan.json'})
+    token = json.loads(data)['upload']
+    post(server, '/api/scan', {
+        'kind': 'simulated', 'upload': token, 'depth': 'catalog', 'include_euicc': False,
+        'baseline': {'kind': 'none'}})
+    wait_job(server)
     status, data, _ = post(server, '/api/compare', {'baseline': {'kind': 'ts48', 'variant': 'summary'}})
     assert status == 200
     assert json.loads(data)['verdict'] != 'MATCH'
@@ -123,7 +192,14 @@ def test_demo_endpoint_loads_bundled_sample(server):
     assert result['rows']
 
 
-def test_save_scan_download_has_no_secrets(server):
+def test_save_scan_download_has_no_secrets(server, tmp_path):
+    source = saved_scan(tmp_path)
+    status, data, _ = post(server, '/api/upload', source.read_bytes(), headers={'X-Filename': 'scan.json'})
+    token = json.loads(data)['upload']
+    post(server, '/api/scan', {
+        'kind': 'simulated', 'upload': token, 'depth': 'catalog', 'include_euicc': False,
+        'baseline': {'kind': 'none'}})
+    wait_job(server)
     status, data, _ = post(server, '/api/save-scan', {})
     assert status == 200, data
     payload = json.loads(data)

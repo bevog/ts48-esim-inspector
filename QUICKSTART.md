@@ -5,12 +5,15 @@ Portable Windows package: unzip `TS48-eSIM-Inspector-2.0.0-win64.zip`, run **Che
 1. From source: install Python 3.9 or later, then in the app folder:
 
    ```cmd
-   pip install -r requirements.txt
+   pip install -e ".[dev]"
+   rem Optional PC/SC readers (needs a reader + OS PC/SC stack):
+   rem pip install -e ".[pcsc]"
    ```
 
+   Or: `pip install -r requirements.txt` then `python -m src.cli …`.
    Check readiness any time with `python -m src.cli check-setup`.
 
-2. Start the app: `start.bat` / `./start.sh` (desktop) or `start_web.bat` / `./start_web.sh` (browser, http://127.0.0.1:48148/).
+2. Start the app (one entry): `./start.sh` / `start.bat` opens the browser GUI at http://127.0.0.1:48148/. Desktop GUI: `python -m src.gui` or `start_desktop.sh` / `start_desktop.bat`.
 
 3. **No hardware?** Click **Try sample profile** (or run `python -m src.cli demo`) to load the bundled sample and walk the comparison UI. For a known MATCH, use `python -m src.cli demo --baseline self`.
 

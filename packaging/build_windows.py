@@ -29,7 +29,7 @@ SKIP_NAMES = {'__pycache__', '.pytest_cache', 'reporter.py'}
 TK_DLLS = ['_tkinter.pyd', 'tcl86t.dll', 'tk86t.dll', 'zlib1.dll']
 
 LAUNCHERS = {
-    'Start Browser GUI.bat': r'''@echo off
+    'Start App.bat': r'''@echo off
 title TS.48 eSIM Profile Inspector
 cd /d "%~dp0"
 chcp 65001 >nul
@@ -38,6 +38,11 @@ echo Keep this window open while you use the app. Close it to stop the app.
 echo.
 "%~dp0python\python.exe" -m src.cli serve %*
 if errorlevel 1 pause
+''',
+    'Start Browser GUI.bat': r'''@echo off
+REM Compatibility alias for Start App.bat
+cd /d "%~dp0"
+call "%~dp0Start App.bat" %*
 ''',
     'Start Desktop GUI.bat': r'''@echo off
 cd /d "%~dp0"
@@ -88,9 +93,10 @@ README_FIRST = f'''TS.48 eSIM Profile Inspector {APP_VERSION} - portable Windows
 Nothing to install: this folder contains its own Python and every library.
 Unzip it anywhere (for example C:\\TS48-Inspector) and double-click:
 
-  Start Browser GUI.bat   Opens the app in your browser (http://127.0.0.1:48148/).
+  Start App.bat           Opens the one app in your browser (http://127.0.0.1:48148/).
                           Keep the black window open while you work.
-  Start Desktop GUI.bat   The same app as a Windows window.
+  Start Browser GUI.bat   Same as Start App.bat (compatibility alias).
+  Start Desktop GUI.bat   Optional desktop window for the same app.
   Check Setup.bat         Lists the card readers, modem ports and optional parts found.
   Command Prompt Here.bat Command line (python -m src.cli --help).
   Install pySim Support.bat

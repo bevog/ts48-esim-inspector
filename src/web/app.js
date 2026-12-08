@@ -59,10 +59,18 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+function inspectorToken() {
+  if (state.meta && state.meta.token) return state.meta.token;
+  const meta = document.querySelector('meta[name="inspector-token"]');
+  return meta ? meta.getAttribute('content') : '';
+}
+
 async function api(path, body, raw) {
   const options = body === undefined ? {} : {
     method: 'POST',
-    headers: raw ? { 'X-Inspector': '1', 'X-Filename': encodeURIComponent(raw) } : { 'X-Inspector': '1', 'Content-Type': 'application/json' },
+    headers: raw
+      ? { 'X-Inspector': inspectorToken(), 'X-Filename': encodeURIComponent(raw) }
+      : { 'X-Inspector': inspectorToken(), 'Content-Type': 'application/json' },
     body: raw ? body : JSON.stringify(body),
   };
   const response = await fetch(path, options);
@@ -164,10 +172,203 @@ async function init() {
   window.matchMedia('(max-width: 980px)').addEventListener('change', (event) => {
     if (!event.matches) setView('results');
   });
+  await setupUsingMenu();
+  setupToolsMenu();
 
   const job = await api('/api/job');
   if (job.state === 'running') startPolling();
   await refreshAll();
+}
+
+async function setupUsingMenu() {
+  const help = await api('/api/help');
+  state.help = help;
+  const box = $('#using-topics');
+  box.replaceChildren();
+  for (const topic of help.topics) {
+    box.append(el(
+      'button',
+      { type: 'button', class: 'using-topic', onclick: () => showHelpTopic(topic.id) },
+      el('strong', {}, topic.title),
+      el('span', {}, topic.summary),
+    ));
+  }
+  const toggle = $('#using-toggle');
+  toggle.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const open = $('#using-panel').hidden;
+    if (open) openUsingMenu();
+    else closeUsingMenu();
+  });
+  document.addEventListener('click', (event) => {
+    if (!$('#using-menu').contains(event.target)) closeUsingMenu();
+  });
+  $('#help-close').addEventListener('click', () => { $('#help-drawer').hidden = true; });
+  $('#help-drawer').addEventListener('click', (event) => {
+    if (event.target.id === 'help-drawer') $('#help-drawer').hidden = true;
+  });
+}
+
+function openUsingMenu() {
+  closeToolsMenu();
+  $('#using-panel').hidden = false;
+  $('#using-toggle').setAttribute('aria-expanded', 'true');
+}
+
+function closeUsingMenu() {
+  $('#using-panel').hidden = true;
+  $('#using-toggle').setAttribute('aria-expanded', 'false');
+}
+
+function setupToolsMenu() {
+  const toggle = $('#tools-toggle');
+  toggle.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if ($('#tools-panel').hidden) openToolsMenu();
+    else closeToolsMenu();
+  });
+  document.addEventListener('click', (event) => {
+    if (!$('#tools-menu').contains(event.target)) closeToolsMenu();
+  });
+  $('#tool-inspect').addEventListener('click', inspectCurrent);
+  $('#tool-find').addEventListener('click', findInCurrent);
+  $('#tool-copy-verdict').addEventListener('click', copyVerdict);
+  $('#tool-self-test').addEventListener('click', runSelfTest);
+}
+
+function openToolsMenu() {
+  closeUsingMenu();
+  $('#tools-panel').hidden = false;
+  $('#tools-toggle').setAttribute('aria-expanded', 'true');
+}
+
+function closeToolsMenu() {
+  $('#tools-panel').hidden = true;
+  $('#tools-toggle').setAttribute('aria-expanded', 'false');
+}
+
+function showToolResult(title, bodyNodes) {
+  closeToolsMenu();
+  $('#help-title').textContent = title;
+  $('#help-summary').textContent = '';
+  $('#help-body').replaceChildren(...bodyNodes);
+  $('#help-manual-link').href = '/manual';
+  $('#help-manual-link').textContent = 'Open User Manual';
+  $('#help-drawer').hidden = false;
+}
+
+async function inspectCurrent() {
+  try {
+    const summary = await api('/api/inspect');
+    const lines = [
+      `Source: ${summary.source}`,
+      `Files: ${summary.file_count}  ${JSON.stringify(summary.status_counts)}`,
+      `Complete: ${summary.complete}`,
+      '',
+      'Critical TS.48 files:',
+      ...summary.critical.map((item) => `${item.present ? '✓' : '−'} ${item.name} (${item.status})`),
+    ];
+    if (summary.applications && summary.applications.length) {
+      lines.push('', 'Applications:');
+      summary.applications.forEach((app) => lines.push(`${app.name}: ${app.aid || '—'}`));
+    }
+    showToolResult('Inspect profile', [el('pre', { class: 'help-body' }, lines.join('\n'))]);
+  } catch (error) {
+    showError(error.message);
+    closeToolsMenu();
+  }
+}
+
+async function findInCurrent() {
+  const query = window.prompt('Find files (path, name or file ID contains):');
+  if (!query) {
+    closeToolsMenu();
+    return;
+  }
+  try {
+    const data = await api(`/api/find?q=${encodeURIComponent(query)}`);
+    if (!data.hits.length) {
+      showToolResult('Find files', [el('p', {}, `No files matched “${query}”.`)]);
+      return;
+    }
+    const list = el('ul');
+    data.hits.forEach((row) => list.append(el('li', {}, `${row.Path}  ${row.Name || ''}  ${row.Status || ''}`)));
+    showToolResult(`Find: ${query}`, [list]);
+  } catch (error) {
+    showError(error.message);
+    closeToolsMenu();
+  }
+}
+
+async function copyVerdict() {
+  try {
+    let text = '';
+    if (state.result) {
+      text = `${state.result.verdict}\nBaseline: ${state.result.baseline_label || ''}\n${(state.result.reasons || []).join('\n')}`;
+    } else if (state.profile) {
+      text = `Inventory only: ${state.profile.source} (${(state.profile.files || []).length} files)`;
+    } else {
+      throw new Error('Read a card or load a file first');
+    }
+    await navigator.clipboard.writeText(text);
+    showToolResult('Copy verdict', [el('p', {}, 'Verdict copied to the clipboard.'), el('pre', { class: 'help-body' }, text)]);
+  } catch (error) {
+    showError(error.message);
+    closeToolsMenu();
+  }
+}
+
+async function runSelfTest() {
+  try {
+    const report = await api('/api/self-test');
+    const list = el('ul');
+    report.results.forEach((item) => {
+      list.append(el('li', {}, `${item.ok ? '✓' : '✗'} ${item.name}: ${item.detail}`));
+    });
+    showToolResult(
+      `Self-test ${report.ok ? 'passed' : 'failed'} (${report.passed}/${report.total})`,
+      [list],
+    );
+  } catch (error) {
+    showError(error.message);
+    closeToolsMenu();
+  }
+}
+
+function renderHelpMarkdown(text) {
+  // Tiny subset for topic bodies: paragraphs and pipe tables.
+  const blocks = String(text || '').trim().split(/\n\n+/);
+  const nodes = [];
+  for (const block of blocks) {
+    const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
+    if (lines.length >= 2 && lines.every((line) => line.startsWith('|'))) {
+      const rows = lines.filter((line) => !/^\|?\s*[:\-|= ]+\|/.test(line));
+      const table = el('table');
+      rows.forEach((line, index) => {
+        const cells = line.replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+        const tr = el('tr');
+        cells.forEach((cell) => tr.append(el(index === 0 ? 'th' : 'td', {}, cell)));
+        table.append(tr);
+      });
+      nodes.push(table);
+      continue;
+    }
+    nodes.push(el('p', {}, block));
+  }
+  return nodes;
+}
+
+function showHelpTopic(topicId) {
+  const topic = (state.help && state.help.topics || []).find((item) => item.id === topicId);
+  if (!topic) return;
+  closeUsingMenu();
+  $('#help-title').textContent = topic.title;
+  $('#help-summary').textContent = topic.summary;
+  $('#help-body').replaceChildren(...renderHelpMarkdown(topic.body));
+  const link = $('#help-manual-link');
+  link.href = topic.manual_url || '/manual';
+  link.textContent = 'Open this section in the User Manual';
+  $('#help-drawer').hidden = false;
 }
 
 function setSource(source) {
@@ -189,6 +390,14 @@ function setView(view) {
 function onKey(event) {
   if (event.key === 'Escape') {
     $('#drawer').hidden = true;
+    if ($('#help-drawer')) $('#help-drawer').hidden = true;
+    if (typeof closeUsingMenu === 'function') closeUsingMenu();
+    if (typeof closeToolsMenu === 'function') closeToolsMenu();
+    return;
+  }
+  if (event.key === 'F1') {
+    event.preventDefault();
+    if (typeof openUsingMenu === 'function') openUsingMenu();
     return;
   }
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target && event.target.tagName) || '');
