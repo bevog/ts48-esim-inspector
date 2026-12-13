@@ -23,24 +23,27 @@ The TS.48 eSIM Profile Inspector is a comprehensive tool for field application e
 - USB smart card readers (PC/SC) — most common
 - Cellular modems via AT commands (CSIM/CRSM)
 - SPI/I2C for embedded eUICCs (FTDI bridge or Linux)
-- I3C and custom bridges via plugin architecture
-- Simulated cards for offline analysis
+- I3C and custom bridges via opt-in plugin architecture (`INSPECTOR_ALLOW_PLUGINS=1`)
+- Built-in virtual eSIM card and dump/package simulation for hardware-free testing
 
 ✅ **Comprehensive Comparison**
 - GSMA TS.48 v7 conformance testing with auto-variant detection
 - Compare against custom baselines (SAIP packages, dumps, saved scans)
 - Byte-level difference highlighting with offset/record tracking
+- Clear result summary: **Passed** / **Not fit** / incomplete evidence
 - Special validation for critical files (GID1, GID2, PNN, OPL, ISIM)
 
 ✅ **Professional Reporting**
 - Export to Excel, Word, PowerPoint, Markdown, JSON, CSV
-- Detailed verdict: MATCH, DIFFERS, or INCOMPLETE EVIDENCE
+- Side labels mark test-profile vs readout differences in exports
 - Color-coded difference highlighting
 - Complete audit trail with logs
 
 ✅ **Security First**
 - **100% Read-Only** — Never writes, enables, or deletes
 - Secrets never logged or exported (Ki, OPc, ADM, PIN, PUK)
+- Browser GUI: loopback-only, Host check, per-session CSRF token
+- Bus plug-ins disabled until you explicitly opt in
 - Automatic secret leak detection in exports
 - Redacted command logs for sensitive operations
 

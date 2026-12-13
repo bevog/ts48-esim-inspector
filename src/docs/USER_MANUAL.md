@@ -1939,7 +1939,7 @@ Run from the app folder as `python -m src.cli <command>`.
 | `validate --reader --reader-name "uTrust" --depth full -o report.docx -o report.md` | Specific reader, full discovery, two report formats |
 | `validate --interface at --opt port=COM5 --opt at_mode=csim -o report.xlsx` | Read through a modem |
 | `validate --interface spi --opt driver=ftdi --opt url=ftdi://ftdi:232h/1 -o r.md` | Read an eUICC on SPI through an FTDI bridge |
-| `validate --interface i3c --opt plugin=my_bridge.py:Bridge -o r.md` | Read through a bridge plug-in |
+| `INSPECTOR_ALLOW_PLUGINS=1 validate --interface i3c --opt plugin=my_bridge.py:Bridge -o r.md` | Read through a trusted bridge plug-in (opt-in) |
 | `validate --input profile.der --baseline file --baseline-file TS48_v7.0_SAIP2.3.zip -o r.xlsx` | Compare a package with the official TS.48 packages (best fit) |
 | `validate --input scan.json --variant NoBER-TLV-RAM -o r.json` | Compare a saved scan with one installed TS.48 variant |
 | `compare BASELINE PROFILE -o diff.md` | Compare two files directly |

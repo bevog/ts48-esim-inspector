@@ -19,6 +19,6 @@ Include: affected version/commit, impact, and a minimal reproduction. Do **not**
 
 ## Operator caveats
 
-- **Transport plugins** (`module:Class` or `file.py:Class`) load and execute local code. Only enable plugins you trust; do not point the browser UI at untrusted plugin paths.
+- **Transport plugins** (`module:Class` or `file.py:Class`) load and execute local code. They are **disabled by default**; set `INSPECTOR_ALLOW_PLUGINS=1` only for plug-ins you trust. Do not point the browser UI at untrusted plugin paths.
 - **`PYSIM_PATH` / `--pysim-path`** adds that folder to `sys.path`. Point it only at a pySim checkout you trust.
 - Running the browser GUI and then browsing untrusted sites on the same machine is the residual local threat model; keep the token confidential to that session.

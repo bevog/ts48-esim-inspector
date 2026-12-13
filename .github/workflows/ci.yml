@@ -32,8 +32,10 @@ jobs:
       - name: Run tests
         run: python -m pytest
 
-      - name: CLI smoke (installed entry point)
+      - name: CLI smoke (installed entry points)
         run: |
           ts48-validator --help
+          esim-inspector --help
+          ts48-esim-inspector --help
           ts48-validator check-reference
           ts48-validator readers
