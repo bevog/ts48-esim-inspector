@@ -10,7 +10,7 @@ Built-in drivers:
 I3C has no common host API, so it is reached through a plug-in: a Python class named as
 ``module:Class`` or ``path/to/file.py:Class`` that accepts the options dict and provides
 ``write(bytes)``, ``read(n) -> bytes`` and ``close()``. The same plug-in hook works for any
-vendor SPI/I2C bridge.
+vendor SPI/I2C bridge. Plug-ins execute local code and require ``INSPECTOR_ALLOW_PLUGINS=1``.
 """
 
 import glob
@@ -124,8 +124,19 @@ class FtdiI2cBus:
         self.controller.terminate()
 
 
+def _plugins_allowed() -> bool:
+    """Bus plug-ins execute local code; require an explicit opt-in env flag."""
+    return os.environ.get('INSPECTOR_ALLOW_PLUGINS', '').strip().lower() in {
+        '1', 'true', 'yes', 'on',
+    }
+
+
 def load_plugin(spec: str, options: Dict[str, Any]):
     """Instantiate a bus plug-in named ``module:Class`` or ``file.py:Class``."""
+    if not _plugins_allowed():
+        raise TransportError(
+            'Bus plug-ins are disabled by default (they execute local code). '
+            'Set INSPECTOR_ALLOW_PLUGINS=1 only for plug-ins you trust, then retry.')
     if ':' not in spec:
         raise TransportError('A bus plug-in is named module:Class or path/to/file.py:Class.')
     target, class_name = spec.rsplit(':', 1)

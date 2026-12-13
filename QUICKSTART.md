@@ -55,4 +55,11 @@ Offline edit: after a load, use the **Files** tab (Editable only / Apply edit) o
 python -m src.cli build-reference --package TS48_v7.0_SAIP2.3.zip --pysim-path D:\pysim-master\pysim-master
 ```
 
-More: [User Manual](docs/USER_MANUAL.md).
+SPI/I2C/I3C bridge plug-ins execute local code and are off by default. Only when you trust the plug-in:
+
+```cmd
+set INSPECTOR_ALLOW_PLUGINS=1
+python -m src.cli validate --interface i3c --opt plugin=my_bridge.py:Bridge -o report.md
+```
+
+More: [User Manual](docs/USER_MANUAL.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md).

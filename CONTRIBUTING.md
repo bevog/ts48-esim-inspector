@@ -39,4 +39,4 @@ python -m pytest
 
 ## Code of conduct
 
-Be respectful in issues and reviews. Harassment or abusive behavior is not welcome.
+Please follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Be respectful in issues and reviews; harassment or abusive behavior is not welcome.

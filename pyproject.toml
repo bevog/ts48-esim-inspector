@@ -53,6 +53,8 @@ Source = "https://github.com/bevog/ts48-esim-inspector"
 
 [project.scripts]
 ts48-validator = "src.cli:main"
+esim-inspector = "src.cli:main"
+ts48-esim-inspector = "src.cli:main"
 
 [project.gui-scripts]
 ts48-validator-gui = "src.gui:main"

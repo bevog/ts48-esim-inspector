@@ -257,6 +257,13 @@ def test_bus_interfaces_need_a_bridge(tmp_path):
         open_transport('i3c', {})
 
 
+def test_bus_plugin_requires_opt_in_env(monkeypatch):
+    monkeypatch.delenv('INSPECTOR_ALLOW_PLUGINS', raising=False)
+    from src.transports import TransportError
+    with pytest.raises(TransportError, match='INSPECTOR_ALLOW_PLUGINS'):
+        open_transport('i3c', {'plugin': 'fake_bridge:Bridge', 'framing': 'gp'})
+
+
 def test_bus_plugin_is_loaded_from_module_spec(monkeypatch, tmp_path):
     plugin = tmp_path / 'fake_bridge.py'
     plugin.write_text(
@@ -265,6 +272,7 @@ def test_bus_plugin_is_loaded_from_module_spec(monkeypatch, tmp_path):
         'class Bridge(FakeBus):\n'
         '    def __init__(self, options):\n'
         '        super().__init__(simulated_card(), {})\n')
+    monkeypatch.setenv('INSPECTOR_ALLOW_PLUGINS', '1')
     monkeypatch.syspath_prepend(str(tmp_path))
     transport = open_transport('i3c', {'plugin': 'fake_bridge:Bridge', 'framing': 'gp'})
     profile = read_profile_from_card(transport, depth='catalog', include_euicc=False)
